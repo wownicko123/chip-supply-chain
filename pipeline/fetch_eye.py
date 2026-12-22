@@ -7,8 +7,7 @@ Outputs, in --out:
                 countries that report by the month (UN Comtrade)
   demand.json   what drives demand, market by market: quarterly spending on property and equipment
                 by the companies building AI data centres (their SEC filings), and cars registered
-                or sold each month, by country (OECD; FRED for the United States; Statistics
-                Canada)
+                or sold each month, by country (OECD; FRED for the United States)
 
 Each source is fetched on its own. If one fails, last week's figures are kept and a line starting
 FAILED is printed, so one outage does not empty the page.
@@ -22,7 +21,6 @@ import json
 import os
 import time
 import urllib.error
-import zipfile
 from datetime import date
 from pathlib import Path
 
@@ -250,7 +248,8 @@ BUILDERS = {"MSFT": "Microsoft", "GOOGL": "Alphabet", "AMZN": "Amazon", "META": 
 # Alphabet took Google's place as the listed company in 2015; the filings before that sit under Google's own SEC number.
 EARLIER = {"GOOGL": [1288776]}
 # Purchases of property and equipment, under the names companies file it by. Where two names give the same period the first wins.
-CAPEX = ["PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets"]
+# The third is the same line less what was got back from sales and incentives, which is how Amazon filed it in 2017.
+CAPEX = ["PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets", "PaymentsForProceedsFromProductiveAssets"]
 
 
 def cash_quarters(gaaps, tags):
@@ -315,13 +314,6 @@ def fetch_capex(was):
             if len(q) < 4:
                 raise ValueError(f"only {len(q)} quarters")
             rows.append(dict(k="capex", tk=tk, name=name, unit="$m", v=[None if i not in q else round(q[i] / 1e6) for i in range(max(q) + 1)]))
-            for i in [i for i in range(min(q), max(q)) if i not in q]:  # TEMPORARY: what was filed for a quarter missing from the middle
-                for gaap in gaaps:
-                    for tag, body in gaap.items():
-                        if tag.startswith("Payments") and ("Productive" in tag or "Property" in tag):
-                            for f in body.get("units", {}).get("USD", []):
-                                if "start" in f and fetch._label(f["end"]) == i and f["end"][8:] >= "25":
-                                    print("LOOK", tk, qname(i), tag, f["start"], f["end"], f["val"], f.get("filed"), f.get("form"))
             print(f"capex {tk}: {len(q)} quarters, {qname(min(q))} to {qname(max(q))}; latest", " ".join(f"{qname(i)}:{round(q[i] / 1e6)}" for i in sorted(q)[-6:]))
         except Exception as e:  # noqa: BLE001
             failed.append(f"{name} ({tk}): {type(e).__name__}" + (f" {e}" if isinstance(e, (LookupError, ValueError)) else "") + (", kept last week's figures" if tk in was else ""))
@@ -333,17 +325,17 @@ def fetch_capex(was):
     return rows, failed
 
 
-# ---------------------------------------------------------------- cars: OECD, FRED, Statistics Canada
+# ---------------------------------------------------------------- cars: OECD, FRED
 
 C0 = "2009-01"  # first month kept
 # Passenger cars registered in the month, not seasonally adjusted, for every country the OECD holds.
 OECD_CARS = "https://sdmx.oecd.org/public/rest/data/OECD.SDD.STES,DSD_STES@DF_INDSERV,/.M.TOCAPA.VEH..N...?startPeriod=" + C0 + "&format=csvfile"
 # The OECD's figures for these four are not the market for new cars. In the United States, Canada and Australia most new cars
 # are sport utility vehicles and pick-ups, counted as light trucks and left out; New Zealand's count is far above its sales of
-# new cars. The United States and Canada are read from their own statisticians instead, light trucks included.
+# new cars. The United States is read from FRED instead, light trucks included. Statistics Canada's monthly table of new
+# vehicle sales (20-10-0001-01) stopped at the end of 2024, so Canada is left out.
 NOT_OECD = {"USA", "CAN", "AUS", "NZL"}
 FRED_CARS = {"USA": ("LTOTALNSA", 1000, "cars and light trucks sold in the month")}
-STATCAN = "https://www150.statcan.gc.ca/n1/tbl/csv/20100001-eng.zip"  # table 20-10-0001-01, new motor vehicle sales
 
 
 def series(obs, first=C0):
@@ -367,19 +359,6 @@ def oecd_cars(text):
             continue
         if r["REF_AREA"] in WHERE and len(r["TIME_PERIOD"]) == 7 and v > 0:
             out.setdefault(r["REF_AREA"], {})[r["TIME_PERIOD"]] = v
-    return out
-
-
-def statcan_cars(blob):
-    """Statistics Canada's table of new motor vehicle sales, zipped -> {month: vehicles sold in Canada}."""
-    want = {"Total, new motor vehicles", "Total, country of manufacture", "Units", "Unadjusted"}
-    out = {}
-    with zipfile.ZipFile(io.BytesIO(blob)) as z:
-        name = next(n for n in z.namelist() if n.lower().endswith(".csv") and "metadata" not in n.lower())
-        with z.open(name) as f:
-            for r in csv.DictReader(io.TextIOWrapper(f, "utf-8-sig")):
-                if r.get("GEO") == "Canada" and want <= {v for k, v in r.items() if k != "UOM"} and r.get("VALUE") not in (None, ""):
-                    out[r["REF_DATE"][:7]] = float(r["VALUE"]) * {"thousands": 1000}.get(r.get("SCALAR_FACTOR"), 1)
     return out
 
 
@@ -415,12 +394,6 @@ def fetch_cars(was):
             failed.append(f"{WHERE[c][0]} ({sid}): {type(e).__name__} {e}" + (", kept last week's figures" if c in was else ""))
             if c in was:
                 rows.append(was[c])
-    try:
-        row("CAN", statcan_cars(fetch.get(STATCAN, ASK, timeout=180)), "cars and trucks sold in the month", "Statistics Canada 20-10-0001-01")
-    except Exception as e:  # noqa: BLE001
-        failed.append(f"Canada (Statistics Canada): {type(e).__name__} {e}" + (", kept last week's figures" if "CAN" in was else ""))
-        if "CAN" in was:
-            rows.append(was["CAN"])
     rows.sort(key=lambda r: list(WHERE).index(r["c"]))
     for r in rows:
         print(f"cars {r['c']}: {r['start']} to {month_add(r['start'], len(r['v']) - 1)}, latest {r['v'][-1]} ({r['src']})")
@@ -440,7 +413,8 @@ def fetch_demand(out):
                            note="capex rows: cash spent on property and equipment, $m, by calendar quarter from first_quarter, each company's quarter placed in the calendar "
                                 "quarter it mostly falls in and taken as first filed; cars rows: cars registered or sold in each month from start, not seasonally adjusted, where "
                                 "unit says what is counted and src who publishes it; national counts differ in what they take in (Japan's leaves out mini cars), so compare a "
-                                "country with itself over time; no public source of this kind was found for China, India or Mexico")] + capex + cars)
+                                "country with itself over time; no public source that is still kept up and counts the whole market was found for China, India, Mexico, Canada or "
+                                "Australia")] + capex + cars)
 
 
 # ---------------------------------------------------------------- run
