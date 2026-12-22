@@ -172,7 +172,7 @@ function scorecard(i) {
   if (q >= 4 && doi[q] != null) { const p = qRank(doi, doi[q], q), med = [...doi.slice(0, q + 1).filter(x => x != null)].sort((x, y) => x - y), typical = med[med.length >> 1], d = doi[q - 4] == null ? 0 : doi[q] - doi[q - 4];
     const dir = Math.abs(d) < 3 ? 'about the same as' : `${Math.abs(d).toFixed(0)} ${d > 0 ? 'more' : 'fewer'} than`;
     tile('Is stock piling up?', p >= 75 ? (d > 3 ? says('bad', 'Piling up') : d < -3 ? says('warn', 'High, but falling') : says('warn', 'High')) : p <= 25 ? (d < -3 ? says('warn', 'Lean and falling') : says('good', 'Lean')) : d > 5 ? says('warn', 'Building') : says('flat', 'Normal'),
-      `Chipmakers hold <b>${doi[q].toFixed(0)} days</b> of stock, ${dir} a year earlier. Their typical level is ${typical.toFixed(0)}.`, `${qName(q)}. Stock held, divided by what a day of sales costs to make. ${makers.filter(c => c.inv[q] != null && c.cogs[q] > 0).length} US-listed chipmakers.`, p);
+      `Chipmakers hold <b>${doi[q].toFixed(0)} days</b> of stock, ${dir} a year earlier. Their typical level is ${typical.toFixed(0)}.${(g => g ? ` Inventory index for the whole chain: <b>${g[1].toFixed(2)}</b>, ${zoneOf(g[1])[2].toLowerCase()}.` : '')(giAt(i))}`, `${qName(q)}. Stock held, divided by what a day of sales costs to make. ${makers.filter(c => c.inv[q] != null && c.cogs[q] > 0).length} US-listed chipmakers.`, p);
   } else none('Is stock piling up?');
 
   /* 4: the channel. Distributors sit between chipmakers and the factories that use chips, so their stock is the channel's stock. */
@@ -284,7 +284,7 @@ const mapOk = k => { const a = MAPS[k].api(); return !!a && (!a.supported || a.s
 let globeOff = (() => { try { const c = document.createElement('canvas'); return !c.getContext('webgl2'); } catch (e) { return true; } })();
 function loadGlobe() {
   return loadGlobe.p || (loadGlobe.p = new Promise(done => { const add = (src, next) => { const t = document.createElement('script'); t.src = src; t.onload = next; t.onerror = () => done(false); document.head.appendChild(t); };
-    add('vendor/globe.gl.min.js', () => add('js/globe.js?v=20261222-4', () => done(true))); }));
+    add('vendor/globe.gl.min.js', () => add('js/globe.js?v=20261222-6', () => done(true))); }));
 }
 function dropGlobe() { globeOff = true; if (S.flowView === 'globe') S.flowView = 'lanes'; const b = document.querySelector('[data-k=flowView] [data-v=globe]'); if (b) b.hidden = true; }
 let mapSig = '', mapLook = '';
@@ -369,8 +369,8 @@ function pChain() {
   /* drop the newest quarter from a tier until most of it has reported */
   TIERS.slice(0, 6).forEach((_, t) => { const L = tier(t), line = tr.find(z => z.name === TIERS[t]); if (!line) return; const last = latestQ(L, END); for (let q = last + 1; q < NQ; q++) line.y[q] = null; });
   plot('pChain', reveal(tr), LAY({ hovermode: 'x unified', shapes: [...bands('2010-01'), ...(kind === 'growth' ? [zeroLine] : kind === 'level' ? [hundred] : [])], xaxis: AX({ type: 'date', hoverformat: '%b %Y', range: ['2010-01-01', im(END) + '-28'] }),
-    yaxis: AX({ title: { text: kind === 'days' ? 'Days of stock' : kind === 'level' ? 'Sales, 2019 = 100' : '% on a year earlier' }, fixedrange: true, type: kind === 'level' ? 'log' : 'linear', range: kind === 'growth' ? [-60, 130] : undefined }) }));
-  $('chainnote').textContent = kind === 'days' ? 'Days of stock is the stock a tier holds divided by what a day of its sales costs to produce. A rising line means goods are waiting longer.' : kind === 'level' ? 'Sales at each tier as an index, on a log scale so that equal steps are equal percentage changes. Each quarter moves by the change among companies that reported both quarters, so a company joining the list does not make the line jump.' : 'Growth compares only companies that reported in both quarters. The chart stops at 130% so that one extreme quarter does not flatten the rest.';
+    yaxis: AX({ title: { text: kind === 'days' ? 'Days of stock' : kind === 'level' ? 'Sales, 2019 = 100' : '% on a year earlier' }, fixedrange: true, type: kind === 'level' ? 'log' : 'linear' }) }));
+  $('chainnote').textContent = kind === 'days' ? 'Days of stock is the stock a tier holds divided by what a day of its sales costs to produce. A rising line means goods are waiting longer.' : kind === 'level' ? 'Sales at each tier as an index, on a log scale so that equal steps are equal percentage changes. Each quarter moves by the change among companies that reported both quarters, so a company joining the list does not make the line jump.' : 'Growth compares only companies that reported in both quarters.';
 }
 const LINKCOL = ['#b59a83', '#7d92ff', '#c08cf0', '#d46a6a', '#5fd0b3', '#d9b25f', '#e8825a', '#f1d28c'];
 const twQ = id => { const c = TW.find(x => x.id === id); return c && c.Q; };
@@ -382,7 +382,7 @@ function pTw() {
     return plot('pTw', reveal(tr), LAY({ hovermode: 'x unified', shapes: bands('2013-01'), xaxis: AX({ type: 'date', hoverformat: '%b %Y', range: ['2013-01-01', im(END) + '-28'] }), yaxis: AX({ title: { text: 'Days of stock' }, fixedrange: true, rangemode: 'tozero' }) }));
   }
   const from = mi('2005-01'), tr = LINKS.map((name, l) => { const s = SER.get('TW:link' + l + (S.tw === 'growth' ? ':g' : ':x')); if (!s) return null; const z = S.tw === 'growth' ? s : rebase(s); return z && { x: xs(z, from), y: ys(z, from), name, mode: 'lines', line: { color: LINKCOL[l], width: l === 1 ? 3 : 1.8 }, hovertemplate: S.tw === 'growth' ? '%{y:+.0f}%' : '%{y:.0f}' }; }).filter(Boolean);
-  plot('pTw', reveal(tr), LAY({ hovermode: 'x unified', shapes: [...bands('2005-01'), S.tw === 'growth' ? zeroLine : hundred], xaxis: AX({ type: 'date', hoverformat: '%b %Y' }), yaxis: AX({ title: { text: S.tw === 'growth' ? '% on a year earlier, three months' : '2019 = 100' }, fixedrange: true, type: S.tw === 'index' ? 'log' : 'linear', range: S.tw === 'growth' ? [-60, 160] : undefined }) }));
+  plot('pTw', reveal(tr), LAY({ hovermode: 'x unified', shapes: [...bands('2005-01'), S.tw === 'growth' ? zeroLine : hundred], xaxis: AX({ type: 'date', hoverformat: '%b %Y' }), yaxis: AX({ title: { text: S.tw === 'growth' ? '% on a year earlier, three months' : '2019 = 100' }, fixedrange: true, type: S.tw === 'index' ? 'log' : 'linear' }) }));
 }
 function pCo() {
   const c = CO.find(x => x.tk === S.co); if (!c) return message('pCo', 'Company filings are not loaded');
@@ -391,6 +391,72 @@ function pCo() {
   plot('pCo', reveal([{ type: 'bar', x, y: c.rev.map(v => v == null ? null : v / 1000), name: 'Sales, $bn a quarter', marker: { color: 'rgba(125,146,255,.5)' }, hovertemplate: '$%{y:.2f}bn' },
     { x, y: d, name: 'Days of stock', yaxis: 'y2', mode: 'lines+markers', line: { color: '#d9b25f', width: 2 }, marker: { size: 4 }, hovertemplate: '%{y:.0f} days' }]),
   LAY({ hovermode: 'x unified', margin: { l: 54, r: 54, t: 14, b: 36 }, shapes: bands('2010-01'), xaxis: AX({ type: 'date', hoverformat: '%b %Y', range: ['2009-10-01', im(END) + '-28'] }), yaxis: AX({ title: { text: '$bn a quarter' }, fixedrange: true, rangemode: 'tozero' }), yaxis2: AX({ overlaying: 'y', side: 'right', showgrid: false, title: { text: 'Days of stock' }, fixedrange: true, rangemode: 'tozero' }) }));
+}
+
+/* ---------- inventory index ---------- */
+/* A home-made counterpart to the inventory indexes that research firms sell. Each tier's days of stock is divided by its own
+   median over the five years before (so the reading never uses figures from its future), and the tiers are combined with fixed weights.
+   1.00 means stock is at its usual level. */
+const GI_T = [[1, .4, 'Chipmakers'], [3, .3, 'Distributors'], [4, .15, 'Contract manufacturers'], [5, .15, 'Device and server makers']];
+const ZONES = [[0, .85, 'Severe shortage', '#d46a6a'], [.85, .95, 'Moderate shortage', '#e8825a'], [.95, 1.1, 'Normal', '#5fd0b3'], [1.1, 1.25, 'Moderate surplus', '#d9b25f'], [1.25, 9, 'Severe surplus', '#c08cf0']];
+const zoneOf = v => ZONES.find(z => v >= z[0] && v < z[1]) || ZONES[2];
+let GI = null;
+function gi() {
+  if (GI) return GI;
+  const ratio = GI_T.map(([t]) => { const L = tier(t), d = quarterly(L, days), last = latestQ(L, END); return d.map((v, q) => { if (v == null || q > last) return null; const past = d.slice(Math.max(0, q - 20), q).filter(x => x != null).sort((x, y) => x - y); return past.length < 8 ? null : v / past[past.length >> 1]; }); });
+  const index = []; for (let q = 0; q < NQ; q++) { let s = 0, w = 0; GI_T.forEach(([, wt], k) => { if (ratio[k][q] != null) { s += wt * ratio[k][q]; w += wt; } }); index.push(w >= .69 ? Math.round(s / w * 1000) / 1000 : null); }
+  /* what the index is tested against, by quarter */
+  const W = SER.get('WSTS:Worldwide'), ppi = SER.get('PCU334413334413'), qsum = q => W ? sum3(W, qEnd(q)) : null;
+  const sales = index.map((_, q) => { const x = qsum(q), y = qsum(q - 4); return x && y ? (x / y - 1) * 100 : null; }), spend = quarterly(tier(0), growth), price = index.map((_, q) => ppi ? yoy1(ppi, qEnd(q)) : null);
+  const d4 = index.map((v, q) => v == null || index[q - 4] == null ? null : Math.round((v - index[q - 4]) * 1000) / 1000);   // how much the index moved over the year: the part that leads
+  return GI = { ratio, index, d4, sales, spend, price };
+}
+const giAt = i => { const G = gi(); let q = Math.min(qAt(i), NQ - 1); while (q > 0 && G.index[q] == null) q--; return G.index[q] == null ? null : [q, G.index[q]]; };
+function corr(a, b) { let n = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0; for (let k = 0; k < a.length; k++) { const x = a[k], y = b[k]; if (x == null || y == null) continue; n++; sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y; } const d = Math.sqrt((n * sxx - sx * sx) * (n * syy - sy * sy)); return n >= 16 && d ? (n * sxy - sx * sy) / d : null; }
+function pGi() {
+  if (!CO.length) return message('pGi', 'Company filings are not loaded');
+  const G = gi(), x = qx(), all = [...G.index, ...G.ratio.flat()].filter(v => v != null), hi = Math.max(1.4, ...all) + .05, lo = Math.min(.75, ...all) - .05;
+  const tr = [...GI_T.map(([, , name], k) => ({ x, y: G.ratio[k].map(v => v == null ? null : Math.round(v * 100) / 100), name, mode: 'lines', line: { color: TIERCOL[GI_T[k][0]], width: 1.2, dash: 'dot' }, hovertemplate: '%{y:.2f}' })),
+    { x, y: G.index, name: 'Inventory index', mode: 'lines', line: { color: '#e4e8ff', width: 3.2 }, hovertemplate: '%{y:.2f}' }];
+  const zones = ZONES.map(z => ({ type: 'rect', xref: 'paper', x0: 0, x1: 1, yref: 'y', y0: Math.max(lo, z[0]), y1: Math.min(hi, z[1]), fillcolor: z[3], opacity: .09, line: { width: 0 }, layer: 'below' }));
+  plot('pGi', reveal(tr), LAY({ hovermode: 'x unified', margin: { l: 54, r: 150, t: 14, b: 36 }, shapes: [...zones, ...bands('2011-01')], annotations: ZONES.map(z => ({ xref: 'paper', x: 1.01, xanchor: 'left', y: (Math.max(lo, z[0]) + Math.min(hi, z[1])) / 2, text: z[2], showarrow: false, font: { size: 11.5, color: z[3] } })),
+    xaxis: AX({ type: 'date', hoverformat: '%b %Y', range: ['2011-01-01', im(END) + '-28'] }), yaxis: AX({ title: { text: 'Stock against its own five-year norm' }, fixedrange: true, range: [lo, hi], tickformat: '.2f' }) }));
+}
+/* The stock cycle: sales growth across, stock growth up. Each corner is a different state of demand. */
+function pGiClock() {
+  if (!CO.length) return message('pGiClock', 'Company filings are not loaded');
+  const tr = [], i = inView(); let span = 30;
+  for (const [t, , name] of GI_T.slice(0, 2)) { const L = tier(t), last = latestQ(L, i), X = [], Y = [], T = [];
+    for (let q = Math.max(4, last - 11); q <= last; q++) { const sx = growth(L, q), sy = growth(L, q, 'inv'); if (sx == null || sy == null) continue; X.push(Math.round(sx * 10) / 10); Y.push(Math.round(sy * 10) / 10); T.push(qName(q)); span = Math.max(span, Math.abs(sx), Math.abs(sy)); }
+    if (!X.length) continue;
+    tr.push({ x: X, y: Y, text: T, name, mode: 'lines+markers', line: { color: TIERCOL[t], width: 1.6 }, marker: { size: X.map((_, k) => k === X.length - 1 ? 13 : 5), color: TIERCOL[t], line: { color: '#04050b', width: 1 } }, hovertemplate: '%{text}<br>Sales %{x:+.0f}%, stock %{y:+.0f}%<extra>' + name + '</extra>' }); }
+  if (!tr.length) return message('pGiClock', notYet());
+  const r = Math.min(160, Math.ceil(span / 10) * 10 + 10), lab = (x, y, text, c) => ({ x, y, xref: 'x', yref: 'y', text, showarrow: false, font: { size: 11.5, color: c }, align: 'center' });
+  plot('pGiClock', tr, LAY({ margin: { l: 54, r: 14, t: 30, b: 44 }, shapes: [{ type: 'line', x0: -r, x1: r, y0: 0, y1: 0, line: { color: '#2f3759', width: 1 } }, { type: 'line', x0: 0, x1: 0, y0: -r, y1: r, line: { color: '#2f3759', width: 1 } }, { type: 'line', x0: -r, x1: r, y0: -r, y1: r, line: { color: '#2f3759', width: 1, dash: 'dot' } }],
+    annotations: [lab(-r * .55, r * .86, 'Sales falling, stock rising:<br>unsold goods, demand destruction', '#d46a6a'), lab(r * .55, r * .86, 'Both rising: building stock<br>to meet demand, spending ahead', '#d9b25f'), lab(r * .55, -r * .86, 'Sales rising, stock falling:<br>demand outrunning supply', '#5fd0b3'), lab(-r * .55, -r * .86, 'Both falling: running stock down,<br>orders cut', '#7d92ff')],
+    xaxis: AX({ title: { text: 'Sales, % on a year earlier' }, range: [-r, r], fixedrange: true, zeroline: false }), yaxis: AX({ title: { text: 'Stock held, % on a year earlier' }, range: [-r, r], fixedrange: true, zeroline: false }) }));
+}
+const notYet = () => 'The record for this starts later';
+const LEADS = [-4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8];
+/* The lead at which a year's change in the index says most about a later outcome (most negative correlation). */
+const giLead = a => { const G = gi(); return LEADS.map(h => { const c = corr(G.d4, G.d4.map((_, q) => a[q + h] == null ? null : a[q + h])); return c == null ? null : Math.round(c * 100) / 100; }); };
+const bestLead = a => { const c = giLead(a); let k = -1; c.forEach((v, n) => { if (v != null && LEADS[n] > 0 && (k < 0 || v < c[k])) k = n; }); return k < 0 ? null : [LEADS[k], c[k]]; };
+/* Quarters sorted by whether stock had been draining or building, and what followed. */
+const TREND = [[-9, -.1, 'Draining fast', '#5fd0b3'], [-.1, -.03, 'Draining', '#9fd9c9'], [-.03, .03, 'Steady', '#969fc4'], [.03, .1, 'Building', '#e2c489'], [.1, 9, 'Building fast', '#d46a6a']];
+function giByTrend() { const G = gi(), ls = bestLead(G.sales), le = bestLead(G.spend), hs = ls ? ls[0] : 3, he = le ? le[0] : 6;
+  return { hs, he, rows: TREND.map(z => { const pick = (a, h) => { let t = 0, n = 0; G.d4.forEach((v, q) => { if (v != null && v >= z[0] && v < z[1] && a[q + h] != null) { t += a[q + h]; n++; } }); return n ? t / n : null; }; return { z, n: G.d4.filter(v => v != null && v >= z[0] && v < z[1]).length, sales: pick(G.sales, hs), spend: pick(G.spend, he) }; }).filter(r => r.n) }; }
+function pGiZone() {
+  if (!CO.length) return message('pGiZone', 'Company filings are not loaded');
+  const T = giByTrend(), x = T.rows.map(r => `${r.z[2]}<br>(${r.n} quarters)`), r1 = v => v == null ? null : Math.round(v * 10) / 10;
+  plot('pGiZone', [{ type: 'bar', x, y: T.rows.map(r => r1(r.sales)), name: `World chip sales growth, ${T.hs} quarters later`, marker: { color: '#7d92ff' }, hovertemplate: '%{y:+.0f}%' }, { type: 'bar', x, y: T.rows.map(r => r1(r.spend)), name: `Equipment makers' sales growth, ${T.he} quarters later`, marker: { color: '#c08cf0' }, hovertemplate: '%{y:+.0f}%' }],
+    LAY({ barmode: 'group', hovermode: 'x unified', margin: { l: 54, r: 10, t: 46, b: 64 }, shapes: [zeroLine], xaxis: AX({ type: 'category', fixedrange: true, tickfont: { size: 11 } }), yaxis: AX({ title: { text: 'Average growth, % on a year earlier' }, fixedrange: true }) }));
+}
+
+function pGiLead() {
+  if (!CO.length) return message('pGiLead', 'Company filings are not loaded');
+  const G = gi(), x = LEADS.map(h => h === 0 ? 'Same quarter' : h < 0 ? `${-h} before` : `${h} after`), mk = (a, name, color) => ({ x, y: giLead(a), name, mode: 'lines+markers', line: { color, width: 2.2 }, marker: { size: 6 }, hovertemplate: '%{y:+.2f}' });
+  plot('pGiLead', [mk(G.sales, 'World chip sales growth', '#7d92ff'), mk(G.spend, "Equipment makers' sales growth (spending on plants)", '#c08cf0'), mk(G.price, 'Chip price change', '#d9b25f')],
+    LAY({ hovermode: 'x unified', margin: { l: 54, r: 14, t: 30, b: 44 }, shapes: [zeroLine, { type: 'line', xref: 'x', x0: 'Same quarter', x1: 'Same quarter', yref: 'paper', y0: 0, y1: 1, line: { color: '#2f3759', width: 1 } }], xaxis: AX({ type: 'category', fixedrange: true, title: { text: 'Quarters before or after the index reading' } }), yaxis: AX({ title: { text: "Correlation with the year's change in the index" }, fixedrange: true, range: [-1, 1] }) }));
 }
 
 /* ---------- TSMC ---------- */
@@ -442,7 +508,7 @@ function pMem() {
   if (!tr.length) return message('pMem', 'Taiwan monthly sales are not loaded');
   plot('pMem', reveal(tr), LAY({ hovermode: 'x unified', shapes: [...bands('2005-01'), zeroLine, { ...zeroLine, y0: 30, y1: 30, line: { color: 'rgba(212,106,106,.5)', width: 1, dash: 'dot' } }, { ...zeroLine, y0: -20, y1: -20, line: { color: 'rgba(217,178,95,.5)', width: 1, dash: 'dot' } }],
     annotations: [{ xref: 'paper', x: .005, y: 30, text: 'Tight above this line', showarrow: false, xanchor: 'left', yanchor: 'bottom', font: { size: 11, color: '#d98a8a' } }, { xref: 'paper', x: .005, y: -20, text: 'Glut below this line', showarrow: false, xanchor: 'left', yanchor: 'top', font: { size: 11, color: '#d9b25f' } }],
-    xaxis: AX({ type: 'date', hoverformat: '%b %Y' }), yaxis: AX({ title: { text: 'Sales, % on a year earlier, three months' }, fixedrange: true, range: [-70, 200] }) }));
+    xaxis: AX({ type: 'date', hoverformat: '%b %Y' }), yaxis: AX({ title: { text: 'Sales, % on a year earlier, three months' }, fixedrange: true }) }));
 }
 /* Makers of memory and storage, by what they mainly sell. US companies report in dollars and Taiwan's in NT$; margins and days need no conversion. */
 const makers = () => [[CO.find(c => c.tk === 'MU'), 'Micron (DRAM and NAND flash)', '#f1d28c', 2.8], [twQ('2408'), 'Nanya (DRAM)', '#d46a6a', 2], [twQ('2344'), 'Winbond (DRAM and NOR flash)', '#e8825a', 1.6],
@@ -450,10 +516,10 @@ const makers = () => [[CO.find(c => c.tk === 'MU'), 'Micron (DRAM and NAND flash
 function makerLines(id, fn, hover, axis) {
   const x = qx(), tr = makers().map(([c, name, color, width]) => { const y = []; const last = latestQ([c], END); for (let q = 0; q < NQ; q++) { const v = q > last ? null : fn(c, q); y.push(v == null ? null : Math.round(v * 10) / 10); } return { x, y, name, mode: 'lines', line: { color, width }, hovertemplate: hover }; }).filter(t => t.y.some(v => v != null));
   if (!tr.length) return message(id, 'Company accounts are not loaded');
-  plot(id, reveal(tr), LAY({ hovermode: 'x unified', margin: { l: 48, r: 10, t: 54, b: 30 }, legend: { orientation: 'h', x: 0, y: 1.02, yanchor: 'bottom', font: { color: '#c3c9e6', size: 11 } }, shapes: [...bands('2013-01'), ...(axis.zero ? [zeroLine] : [])], xaxis: AX({ type: 'date', hoverformat: '%b %Y', range: ['2013-01-01', im(END) + '-28'] }), yaxis: AX({ title: { text: axis.title }, fixedrange: true, range: axis.range }) }));
+  plot(id, reveal(tr), LAY({ hovermode: 'x unified', margin: { l: 48, r: 10, t: 26, b: 30 }, legend: { orientation: 'h', x: 0, y: -0.12, yanchor: 'top', font: { color: '#c3c9e6', size: 11 } }, shapes: [...bands('2013-01'), ...(axis.zero ? [zeroLine] : [])], xaxis: AX({ type: 'date', hoverformat: '%b %Y', range: ['2013-01-01', im(END) + '-28'] }), yaxis: AX({ title: { text: axis.title }, fixedrange: true, rangemode: axis.zero ? 'normal' : 'tozero' }) }));
 }
-const pMemMargin = () => makerLines('pMemMargin', margin, '%{y:.0f}%', { title: '% of sales', zero: true, range: [-60, 100] });
-const pMemDays = () => makerLines('pMemDays', (c, q) => days([c], q), '%{y:.0f} days', { title: 'Days of stock', range: [0, 260] });
+const pMemMargin = () => makerLines('pMemMargin', margin, '%{y:.0f}%', { title: '% of sales', zero: true });
+const pMemDays = () => makerLines('pMemDays', (c, q) => days([c], q), '%{y:.0f} days', { title: 'Days of stock' });
 
 /* ---------- freight, prices, regions ---------- */
 const lineSet = (spec, from, fn, hover) => spec.map(([id, name, color, width]) => { const s = SER.get(id); if (!s) return null; const z = fn(s); return z && { x: xs(z, from), y: ys(z, from), name: name || s.name, mode: 'lines', line: { color, width: width || 1.9 }, hovertemplate: hover }; }).filter(Boolean);
@@ -514,6 +580,15 @@ const MSG = {
     return `Among the eight largest exporters of ${good()}, sales abroad have grown most since ${y0} from ${PLACE[g[0][0]]} (${g[0][1].toFixed(1)} times) and least from ${PLACE[g[g.length - 1][0]]} (${g[g.length - 1][1].toFixed(1)} times).`; },
   pPlants: () => { const yv = Math.floor(inView() / 12), F = FABS.filter(f => f.start == null || f.start <= yv); if (!F.length) return ''; const by = new Map(); for (const f of F) by.set(f.country, (by.get(f.country) || 0) + 1); const top = [...by].sort((a, b) => b[1] - a[1]).slice(0, 3), big = F.filter(f => f.wafer >= 300).length;
     return `${fmt(F.length)} plants on the list were running by ${yv}, most of them in ${list(top.map(e => `${the(e[0])} (${e[1]})`))}. ${fmt(big)} work on 300 mm wafers, the size used for the most advanced chips. The list is kept by volunteers and misses some plants.`; },
+  pGi: () => { const g = giAt(inView()); if (!g) return ''; const G = gi(), z = zoneOf(g[1]), was = G.index[g[0] - 4], parts = GI_T.map(([, , name], k) => [name, G.ratio[k][g[0]]]).filter(e => e[1] != null).sort((a, b) => b[1] - a[1]);
+    return `${qName(g[0])}: the index reads ${g[1].toFixed(2)}, in the ${z[2].toLowerCase()} zone${was == null ? '' : `, ${Math.abs(g[1] - was) < .03 ? 'little changed from' : g[1] > was ? 'up from' : 'down from'} ${was.toFixed(2)} a year earlier`}. ${parts.length > 1 ? `${parts[0][0]} hold the most against their own norm (${parts[0][1].toFixed(2)}) and ${parts[parts.length - 1][0].toLowerCase()} the least (${parts[parts.length - 1][1].toFixed(2)}).` : ''}`; },
+  pGiClock: () => { const i = inView(), L = tier(1), q = latestQ(L, i), sx = growth(L, q), sy = growth(L, q, 'inv'); if (sx == null || sy == null) return '';
+    const where = sx < 0 && sy > 0 ? 'Sales are falling while stock rises: goods are going unsold, the mark of demand destruction.' : sx > 0 && sy > sx ? 'Stock is growing faster than sales: chipmakers are building ahead of demand, which they only do when they expect to sell it, but it is also how a glut starts.' : sx > 0 && sy > 0 ? 'Both are rising, sales faster: stock is being built but demand is still ahead of it.' : sx > 0 ? 'Sales are rising while stock falls: demand is outrunning supply, which usually brings more orders and more spending on plants.' : 'Both are falling: the chain is running stock down and cutting orders.';
+    return `${qName(q)}: chipmakers' sales are ${upDown(sx)} on a year earlier and the stock they hold is ${upDown(sy)}. ${where}`; },
+  pGiZone: () => { const T = giByTrend(), a = T.rows[0], b = T.rows[T.rows.length - 1]; if (T.rows.length < 3 || a.sales == null || b.sales == null) return '';
+    return `After stock had been ${a.z[2].toLowerCase()}, world chip sales were ${upDown(a.sales)} on a year earlier ${T.hs} quarters on${a.spend == null ? '' : `, and equipment makers' sales ${upDown(a.spend)} ${T.he} quarters on`}. After it had been ${b.z[2].toLowerCase()}, chip sales were ${upDown(b.sales)}${b.spend == null ? '' : ` and equipment makers' sales ${upDown(b.spend)}`}. The delays are the ones at which the link is strongest in this record, which covers ${gi().d4.filter(v => v != null).length} quarters and about three cycles: a pattern, not a rule.`; },
+  pGiLead: () => { const G = gi(), s = bestLead(G.sales), e = bestLead(G.spend), p = bestLead(G.price), same = giLead(G.spend)[LEADS.indexOf(-4)], say = c => Math.abs(c) >= .5 ? 'strong' : Math.abs(c) >= .3 ? 'moderate' : 'weak'; if (!s) return '';
+    return `When stock has been building over the past year, chip sales growth is lower ${s[0]} quarter${s[0] > 1 ? 's' : ''} later (correlation ${s[1].toFixed(2)}, ${say(s[1])})${e ? `, and spending on equipment is lower ${e[0]} quarters later (${e[1].toFixed(2)}, ${say(e[1])})` : ''}${p ? `. Chip prices follow ${p[0]} quarters later (${p[1].toFixed(2)}, ${say(p[1])})` : ''}.${same != null && same > .15 ? ` Before the reading the sign is the other way round for equipment (${same > 0 ? '+' : ''}${same.toFixed(2)} a year before): spending and stock rise together first, and the cut comes later.` : ''} Minus one would mean they always move in opposite directions; zero, no link.`; },
   pChain: () => { if (!CO.length) return ''; const i = inView(), q = latestQ(tier(1), i), a = growth(tier(1), q), d = growth(tier(3), q), e = growth(tier(5), q), dy = days(tier(1), q); if (a == null) return '';
     return S.chain === 'days' ? `${qName(q)}: chipmakers hold ${dy.toFixed(0)} days of stock${days(tier(3), q) != null ? `, distributors ${days(tier(3), q).toFixed(0)}` : ''}${days(tier(0), q) != null ? ` and equipment makers ${days(tier(0), q).toFixed(0)}` : ''}.`
       : `${qName(q)}: chipmakers' sales are ${upDown(a)} on a year earlier${d != null ? `, distributors' ${upDown(d)}` : ''}${e != null ? ` and device makers' ${upDown(e)}` : ''}. ${d != null && a - d > 10 ? 'Chips are going in faster than the channel is selling them on.' : d != null && a - d < -10 ? 'The channel is selling faster than chipmakers are shipping, so stock is being run down.' : 'Sell-in and sell-through are moving roughly in step.'}`; },
@@ -548,7 +623,7 @@ const MSG = {
 
 /* ---------- drawing only what is on screen ---------- */
 /* While the player runs, 'line' charts are redrawn every month and 'light' charts every year. */
-const CHARTS = [['gFlow', gFlow, 'light'], ['pFlowCube', pFlowCube, 'light'], ['pFlowTop', pFlowTop, 'light'], ['pExport', pExport, 'light'], ['pPlants', pPlants, 'light'], ['pChain', pChain, 'line'], ['pTw', pTw, 'line'], ['pCo', pCo, 'line'],
+const CHARTS = [['gFlow', gFlow, 'light'], ['pFlowCube', pFlowCube, 'light'], ['pFlowTop', pFlowTop, 'light'], ['pExport', pExport, 'light'], ['pPlants', pPlants, 'light'], ['pGi', pGi, 'line'], ['pGiClock', pGiClock, 'light'], ['pGiZone', pGiZone, ''], ['pGiLead', pGiLead, ''], ['pChain', pChain, 'line'], ['pTw', pTw, 'line'], ['pCo', pCo, 'line'],
   ['pTsmc', pTsmc, 'line'], ['pTsmcVs', pTsmcVs, 'line'], ['pTsmcQ', pTsmcQ, 'line'], ['pK', pK, 'line'], ['pKdays', pKdays, 'line'], ['pKtw', pKtw, 'line'], ['pMem', pMem, 'line'], ['pMemMargin', pMemMargin, 'line'], ['pMemDays', pMemDays, 'line'],
   ['pMove', pMove, 'line'], ['pCost', pCost, 'line'], ['pPrice', pPrice, 'line'], ['pOrders', pOrders, 'line'], ['pRegion', pRegion, 'line']];
 const onScreen = new Set(), stale = new Set();
@@ -618,6 +693,7 @@ Promise.all(['companies', 'taiwan', 'macro', 'flows', 'fabs'].map(n => maybe(`da
     for (const g of ['ai', 'broad', 'dram', 'flash', 'modules']) { const L = twGrp(g); if (L.length) { const z = twSum(L, g, 'TW:' + g); SER.set(z.level.id, z.level); SER.set(z.growth.id, z.growth); } } }
   if (co) { const info = co.find(x => x.k === 'info'); Q0 = +info.first_quarter.slice(0, 4); TIERS = info.tiers; CO = co.filter(x => x.k === 'co'); }
   for (const c of CO) for (const k of ['rev', 'cogs']) c[k] = c[k].map(v => v > 0 ? v : null);   // a negative quarter is a filing artefact, not a figure
+  for (const c of CO) for (const k of ['rev', 'cogs', 'inv']) { const s = c[k].filter(v => v > 0).sort((x, y) => x - y), med = s[s.length >> 1]; if (s.length >= 8) c[k] = c[k].map(v => v > 300 * med ? Math.round(v / 1000) : v); }   // a few filings are a thousand times too large
   NQ = Math.max(0, ...CO.map(c => c.rev.length), ...TW.filter(c => c.Q).map(c => c.Q.rev.length));
   for (const c of [...CO, ...TW.map(c => c.Q).filter(Boolean)]) for (const k of ['rev', 'cogs', 'inv', 'capex']) if (c[k]) while (c[k].length < NQ) c[k].push(null);
   if (fl) { FLOWS = fl.filter(x => x.k === 'flow'); GOODS = (fl.find(x => x.k === 'info') || {}).goods || {}; EST = (fl.find(x => x.k === 'info') || {}).estimated || []; for (const g of Object.keys(GOODS)) FLOWYEARS[g] = [...new Set(FLOWS.filter(r => r.g === g && r.d === 'WLD').map(r => r.y))].sort(); }

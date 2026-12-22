@@ -147,6 +147,25 @@ def flow_quarters(gaap, tags):
     return out
 
 
+def descale(d):
+    """A few filings state a figure in the wrong units, a thousand times too large or too small.
+    A quarter more than 300 times the company's usual size is brought back by a thousand if
+    that makes it fit, and dropped if it does not."""
+    vals = sorted(abs(v) for v in d.values() if v)
+    if len(vals) < 8:
+        return d
+    med, out = vals[len(vals) // 2], {}
+    for q, v in d.items():
+        r = abs(v) / med if med else 1
+        if r > 300:
+            v = v / 1000 if r / 1000 < 20 else None
+        elif 0 < r < 1 / 300:
+            v = v * 1000 if r * 1000 > 1 / 20 else None
+        if v is not None:
+            out[q] = v
+    return out
+
+
 def stock_quarters(gaap, tags):
     """{quarter index: value} for something held on a date (inventory)."""
     out = {}
@@ -180,7 +199,7 @@ def fetch_companies(out):
         except Exception as e:  # noqa: BLE001
             return was.get(tk), f"{name} ({tk}): {type(e).__name__}" + (", kept last week's figures" if tk in was else "")
         gaap = facts.get("us-gaap", {})
-        rev, cogs, inv = flow_quarters(gaap, SALES), flow_quarters(gaap, COSTS), stock_quarters(gaap, STOCK)
+        rev, cogs, inv = descale(flow_quarters(gaap, SALES)), descale(flow_quarters(gaap, COSTS)), descale(stock_quarters(gaap, STOCK))
         for q, gp in flow_quarters(gaap, ["GrossProfit"]).items():  # some companies file sales and gross profit but not the cost between them
             if q not in cogs and q in rev:
                 cogs[q] = rev[q] - gp
