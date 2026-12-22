@@ -6,8 +6,9 @@ Outputs, in --out:
                 from all origins: every year from 2012, and every month of the latest 36 for the
                 countries that report by the month (UN Comtrade)
   demand.json   what drives demand, market by market: quarterly spending on property and equipment
-                by the companies building AI data centres (their SEC filings), and new cars
-                registered or sold each month, by country (OECD; FRED for the United States)
+                by the companies building AI data centres (their SEC filings), and cars registered
+                or sold each month, by country (OECD; FRED for the United States; Statistics
+                Canada)
 
 Each source is fetched on its own. If one fails, last week's figures are kept and a line starting
 FAILED is printed, so one outage does not empty the page.
@@ -21,6 +22,7 @@ import json
 import os
 import time
 import urllib.error
+import zipfile
 from datetime import date
 from pathlib import Path
 
@@ -124,15 +126,17 @@ def months_plan(held, last, turn=0, span=MONTHS, fresh=6, chase=3):
     latest whole month.
 
     Asked on every run: the newest six months, where figures are still arriving, and any month in the
-    window with nothing at all. A country further behind is chased one month at a time, and one older
-    month a run is asked again in turn. On a first run the newest month anyone has reported is not yet
-    known, so the window starts a little early."""
+    window with nothing at all. A country further behind is chased one month at a time; when several
+    are behind at different months they take turns, so one that never reports does not hold up the
+    rest. One older month a run is asked again in turn. On a first run the newest month anyone has
+    reported is not yet known, so the window starts a little early."""
     newest = max((m for m, cs in held.items() if cs), default=None)
     start = month_add(newest, 1 - span) if newest else month_add(last, -(span + 2))
     window = fetch.months_between(start, last)[::-1]
     recent, older = window[:fresh], window[fresh:]
     empty = [m for m in window if not held.get(m)]
-    behind = sorted({month_add(m, 1) for m in _latest(held).values() if start <= month_add(m, 1) < recent[-1]}, reverse=True)[:chase]
+    behind = sorted({month_add(m, 1) for m in _latest(held).values() if start <= month_add(m, 1) < recent[-1]}, reverse=True)
+    behind = [behind[(turn + i) % len(behind)] for i in range(min(chase, len(behind)))]
     again = [older[turn % len(older)]] if older else []
     return _unique(recent + empty + behind + again)
 
@@ -177,30 +181,42 @@ def fetch_imports(out, budget=20 * 60):
             return {**a, **b}, na + nb
         return totals(raw, period.replace("-", "")), len(raw)
 
-    todo = [("A", str(y)) for y in years_plan(held(years), today.year, turn)] + [("M", m) for m in months_plan(held(months), last, turn)]
-    print(f"imports: {len(todo)} periods to ask for:", " ".join(p for _, p in todo))
-    errors, left, row = {}, 0, 0  # row counts requests that failed one after another
-    for attempt in (1, 2):  # whatever fails is asked for once more at the end
-        for freq, period in (todo if attempt == 1 else [t for t in todo if t[1] in errors]):
+    def plan():
+        return [("A", str(y)) for y in years_plan(held(years), today.year, turn)] + [("M", m) for m in months_plan(held(months), last, turn)]
+
+    def one(freq, period):
+        """Asks for one period and keeps what comes back. True if it answered."""
+        try:
+            got, raw = ask(freq, period, ORDER)
+        except Exception as e:  # noqa: BLE001
+            errors[period] = f"{type(e).__name__} {e}"
+            if isinstance(e, urllib.error.HTTPError) and e.code == 429:
+                time.sleep(60)
+            return False
+        errors.pop(period, None)
+        for c, v in got.items():
+            if freq == "A":
+                years[(c, int(period))] = round(v / 1e9, 4)
+            else:
+                months[(c, period)] = round(v / 1e9, 4)
+        print(f"imports: {period}: {len(got)} countries ({raw} rows)")
+        return True
+
+    asked, errors, left, row = [], {}, 0, 0  # row counts requests that failed one after another
+    for again in range(4):  # a country that has caught up by several periods at once is followed, one period a round
+        todo = [t for t in plan() if t not in asked]
+        if not todo:
+            break
+        print(f"imports: {len(todo)} periods to ask for:", " ".join(p for _, p in todo))
+        for t in todo:
+            asked.append(t)
             if time.monotonic() - began > budget or row >= 6:
-                left += attempt == 1
-                continue
-            try:
-                got, raw = ask(freq, period, ORDER)
-            except Exception as e:  # noqa: BLE001
-                row += 1
-                errors[period] = f"{type(e).__name__} {e}"
-                if isinstance(e, urllib.error.HTTPError) and e.code == 429:
-                    time.sleep(60)
-                continue
-            row = 0
-            errors.pop(period, None)
-            for c, v in got.items():
-                if freq == "A":
-                    years[(c, int(period))] = round(v / 1e9, 4)
-                else:
-                    months[(c, period)] = round(v / 1e9, 4)
-            print(f"imports: {period}: {len(got)} countries ({raw} rows)")
+                left += 1
+            else:
+                row = 0 if one(*t) else row + 1
+    for t in [t for t in asked if t[1] in errors]:  # whatever failed is asked for once more at the end
+        if time.monotonic() - began <= budget and row < 6:
+            row = 0 if one(*t) else row + 1
     failed = [f"{p}: {msg}, kept what was held" for p, msg in errors.items()]
     if left:
         failed.append(("six requests in a row failed, so asking stopped" if row >= 6 else "ran out of time") + f" with {left} periods not asked for; the next run asks for them")
@@ -299,6 +315,13 @@ def fetch_capex(was):
             if len(q) < 4:
                 raise ValueError(f"only {len(q)} quarters")
             rows.append(dict(k="capex", tk=tk, name=name, unit="$m", v=[None if i not in q else round(q[i] / 1e6) for i in range(max(q) + 1)]))
+            for i in [i for i in range(min(q), max(q)) if i not in q]:  # TEMPORARY: what was filed for a quarter missing from the middle
+                for gaap in gaaps:
+                    for tag, body in gaap.items():
+                        if tag.startswith("Payments") and ("Productive" in tag or "Property" in tag):
+                            for f in body.get("units", {}).get("USD", []):
+                                if "start" in f and fetch._label(f["end"]) == i and f["end"][8:] >= "25":
+                                    print("LOOK", tk, qname(i), tag, f["start"], f["end"], f["val"], f.get("filed"), f.get("form"))
             print(f"capex {tk}: {len(q)} quarters, {qname(min(q))} to {qname(max(q))}; latest", " ".join(f"{qname(i)}:{round(q[i] / 1e6)}" for i in sorted(q)[-6:]))
         except Exception as e:  # noqa: BLE001
             failed.append(f"{name} ({tk}): {type(e).__name__}" + (f" {e}" if isinstance(e, (LookupError, ValueError)) else "") + (", kept last week's figures" if tk in was else ""))
@@ -310,15 +333,17 @@ def fetch_capex(was):
     return rows, failed
 
 
-# ---------------------------------------------------------------- cars: OECD, FRED
+# ---------------------------------------------------------------- cars: OECD, FRED, Statistics Canada
 
 C0 = "2009-01"  # first month kept
-# New passenger cars registered in the month, not seasonally adjusted, for every country the OECD holds.
+# Passenger cars registered in the month, not seasonally adjusted, for every country the OECD holds.
 OECD_CARS = "https://sdmx.oecd.org/public/rest/data/OECD.SDD.STES,DSD_STES@DF_INDSERV,/.M.TOCAPA.VEH..N...?startPeriod=" + C0 + "&format=csvfile"
-# In the United States, Canada, Australia and New Zealand most new cars are counted as light trucks, which the OECD's
-# passenger-car figures leave out, so those are not used. The United States comes from FRED instead: cars and light trucks sold.
+# The OECD's figures for these four are not the market for new cars. In the United States, Canada and Australia most new cars
+# are sport utility vehicles and pick-ups, counted as light trucks and left out; New Zealand's count is far above its sales of
+# new cars. The United States and Canada are read from their own statisticians instead, light trucks included.
 NOT_OECD = {"USA", "CAN", "AUS", "NZL"}
 FRED_CARS = {"USA": ("LTOTALNSA", 1000, "cars and light trucks sold in the month")}
+STATCAN = "https://www150.statcan.gc.ca/n1/tbl/csv/20100001-eng.zip"  # table 20-10-0001-01, new motor vehicle sales
 
 
 def series(obs, first=C0):
@@ -345,6 +370,19 @@ def oecd_cars(text):
     return out
 
 
+def statcan_cars(blob):
+    """Statistics Canada's table of new motor vehicle sales, zipped -> {month: vehicles sold in Canada}."""
+    want = {"Total, new motor vehicles", "Total, country of manufacture", "Units", "Unadjusted"}
+    out = {}
+    with zipfile.ZipFile(io.BytesIO(blob)) as z:
+        name = next(n for n in z.namelist() if n.lower().endswith(".csv") and "metadata" not in n.lower())
+        with z.open(name) as f:
+            for r in csv.DictReader(io.TextIOWrapper(f, "utf-8-sig")):
+                if r.get("GEO") == "Canada" and want <= {v for k, v in r.items() if k != "UOM"} and r.get("VALUE") not in (None, ""):
+                    out[r["REF_DATE"][:7]] = float(r["VALUE"]) * {"thousands": 1000}.get(r.get("SCALAR_FACTOR"), 1)
+    return out
+
+
 def fetch_cars(was):
     """One row for each country with car figures that are still being published, and what went wrong.
     A source that cannot be read keeps last week's rows."""
@@ -365,7 +403,7 @@ def fetch_cars(was):
             raise ValueError(f"only {len(by)} countries")
         for c in WHERE:
             if c in by and c not in NOT_OECD and c not in FRED_CARS:
-                row(c, by[c], "new passenger cars registered in the month", "OECD")
+                row(c, by[c], "passenger cars registered in the month", "OECD")
     except Exception as e:  # noqa: BLE001
         kept = [r for r in was.values() if r.get("src") == "OECD"]
         rows += kept
@@ -377,6 +415,12 @@ def fetch_cars(was):
             failed.append(f"{WHERE[c][0]} ({sid}): {type(e).__name__} {e}" + (", kept last week's figures" if c in was else ""))
             if c in was:
                 rows.append(was[c])
+    try:
+        row("CAN", statcan_cars(fetch.get(STATCAN, ASK, timeout=180)), "cars and trucks sold in the month", "Statistics Canada 20-10-0001-01")
+    except Exception as e:  # noqa: BLE001
+        failed.append(f"Canada (Statistics Canada): {type(e).__name__} {e}" + (", kept last week's figures" if "CAN" in was else ""))
+        if "CAN" in was:
+            rows.append(was["CAN"])
     rows.sort(key=lambda r: list(WHERE).index(r["c"]))
     for r in rows:
         print(f"cars {r['c']}: {r['start']} to {month_add(r['start'], len(r['v']) - 1)}, latest {r['v'][-1]} ({r['src']})")
@@ -394,132 +438,9 @@ def fetch_demand(out):
         return
     fetch.write(out, [dict(k="info", asof=TODAY, first_quarter=f"{fetch.Q0}Q1", failed=f1 + f2,
                            note="capex rows: cash spent on property and equipment, $m, by calendar quarter from first_quarter, each company's quarter placed in the calendar "
-                                "quarter it mostly falls in and taken as first filed; cars rows: new cars registered or sold in each month from start, not seasonally adjusted, "
-                                "for the countries where a public source still publishes them (no such source was found for China, India or Mexico)")] + capex + cars)
-
-
-# ---------------------------------------------------------------- a temporary look at the sources (to be removed)
-
-def probe():
-    def show(label, fn):
-        try:
-            fn()
-        except Exception as e:  # noqa: BLE001
-            print(f"PROBE {label}: {type(e).__name__} {e}")
-
-    def comtrade_names():
-        ref = json.loads(fetch.get("https://comtradeapi.un.org/files/v1/app/reference/Reporters.json", ASK, timeout=60).decode("utf-8-sig"))
-        by = {r.get("reporterCode", r.get("id")): r for r in ref.get("results", ref if isinstance(ref, list) else [])}
-        for c in ORDER:
-            r = by.get(REPORTER[c]) or {}
-            print(f"PROBE reporter {c} {REPORTER[c]}: {r.get('reporterDesc', r.get('text'))} | {r.get('reporterCodeIsoAlpha3')} | group={r.get('isGroup')} | until={r.get('entryExpiredDate')}")
-        for want in ("Italy", "Other Asia"):
-            print("PROBE reporters named", want, [(r.get("reporterCode", r.get("id")), r.get("reporterDesc", r.get("text")), r.get("entryExpiredDate")) for r in by.values() if want.lower() in str(r.get("reporterDesc", r.get("text"))).lower()])
-
-    def comtrade_look():
-        for i, (freq, period) in enumerate([("A", "2023"), ("A", "2025"), ("M", "2026-06"), ("M", "2026-09"), ("M", "2024-01")]):
-            if i:
-                time.sleep(GAP)
-            try:
-                url = COMTRADE.format(freq=freq, codes=",".join(str(REPORTER[c]) for c in ORDER), period=period.replace("-", ""))
-                raw = json.loads(fetch.get(url, ASK, tries=1, timeout=90)).get("data") or []
-            except Exception as e:  # noqa: BLE001
-                print(f"PROBE comtrade {period}: {type(e).__name__} {e}")
-                if isinstance(e, urllib.error.HTTPError) and e.code == 429:
-                    time.sleep(60)
-                continue
-            got = totals(raw, period.replace("-", ""))
-            kinds = {}
-            for r in raw:
-                k = (r.get("partner2Code"), r.get("motCode"), r.get("customsCode"), r.get("flowCode"), r.get("partnerCode"), r.get("period"), r.get("cmdCode"))
-                kinds[k] = kinds.get(k, 0) + 1
-            seen = {}
-            for r in raw:
-                seen[r.get("reporterCode")] = seen.get(r.get("reporterCode"), 0) + 1
-            print(f"PROBE comtrade {period}: {len(raw)} rows, {len(got)} countries kept; missing {[c for c in ORDER if c not in got]}")
-            print(f"PROBE comtrade {period}: kinds of row (partner2, transport, customs, flow, partner, period, good): {kinds}")
-            print(f"PROBE comtrade {period}: reporters with more than one row {[(k, n) for k, n in seen.items() if n > 1]}")
-            print(f"PROBE comtrade {period}: $bn", {c: round(v / 1e9, 2) for c, v in sorted(got.items(), key=lambda kv: -kv[1])})
-            if raw and not i:
-                print("PROBE comtrade first row:", json.dumps(raw[0])[:1500])
-
-    def oecd_look():
-        text = fetch.get("https://sdmx.oecd.org/public/rest/data/OECD.SDD.STES,DSD_STES@DF_INDSERV,/.M.TOCAPA......?startPeriod=2025-01&format=csvfile", ASK, timeout=120).decode("utf-8", "replace")
-        rows = list(csv.DictReader(io.StringIO(text)))
-        print("PROBE oecd columns:", list(rows[0]) if rows else text[:400])
-        kinds, by = {}, {}
-        for r in rows:
-            k = tuple(r.get(x) for x in ("UNIT_MEASURE", "ACTIVITY", "ADJUSTMENT", "TRANSFORMATION", "TIME_HORIZ", "METHODOLOGY", "UNIT_MULT"))
-            kinds[k] = kinds.get(k, 0) + 1
-            if r.get("UNIT_MEASURE") == "VEH" and r.get("ADJUSTMENT") == "N":
-                if r["REF_AREA"] not in by or r["TIME_PERIOD"] > by[r["REF_AREA"]][0]:
-                    by[r["REF_AREA"]] = (r["TIME_PERIOD"], r["OBS_VALUE"], r.get("UNIT_MULT"), r.get("OBS_STATUS"))
-        print("PROBE oecd kinds (unit, activity, adjustment, transformation, horizon, method, multiplier):", kinds)
-        print("PROBE oecd newest by country:", by)
-
-    def fred_look():
-        ids = ["TOTALSA", "TOTALNSA", "ALTSALES", "LTOTALNSA", "LAUTONSA", "LTRUCKNSA", "USASLRTCR03MLM", "USASACRMISMEI"]
-        ids += [c + s for c in ("CHN", "IND", "MEX", "JPN", "KOR", "DEU", "IDN", "ZAF", "RUS") for s in ("SLRTCR03MLM", "SLRTCR03MLSAM", "SLRTCR03IXOBSAM", "SACRMISMEI")]
-        for sid in ids:
-            try:
-                rows = list(csv.reader(io.StringIO(fetch.get(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={sid}", ASK, tries=1, timeout=25).decode())))
-                assert rows[0][1] == sid, rows[0][:3]
-                obs = [(d, float(v)) for d, v in rows[1:] if v not in ("", ".")]
-                print(f"PROBE fred {sid}: {len(obs)} values, {obs[0][0]} to {obs[-1][0]}, latest {obs[-1][1]}")
-            except Exception as e:  # noqa: BLE001
-                print(f"PROBE fred {sid}: {type(e).__name__} {str(e)[:80]}")
-            time.sleep(0.4)
-
-    def other_look():
-        for label, url in (("bcb cars", "https://api.bcb.gov.br/dados/serie/bcdata.sgs.7384/dados/ultimos/14?formato=json"),
-                           ("bcb all vehicles", "https://api.bcb.gov.br/dados/serie/bcdata.sgs.7389/dados/ultimos/14?formato=json"),
-                           ("ecb cars", "https://data-api.ecb.europa.eu/service/data/CAR?lastNObservations=1&format=csvdata"),
-                           ("statcan", "https://www150.statcan.gc.ca/t1/wds/rest/getFullTableDownloadCSV/20100001/en")):
-            try:
-                text = fetch.get(url, ASK, tries=2, timeout=60).decode("utf-8", "replace")
-            except Exception as e:  # noqa: BLE001
-                print(f"PROBE {label}: {type(e).__name__} {e}")
-                continue
-            if label == "ecb cars":
-                rows = list(csv.DictReader(io.StringIO(text)))
-                print("PROBE ecb columns:", list(rows[0]) if rows else text[:300])
-                for r in rows:
-                    print("PROBE ecb", r.get("KEY"), r.get("TIME_PERIOD"), r.get("OBS_VALUE"), "|", (r.get("TITLE") or "")[:70])
-            else:
-                print(f"PROBE {label}: {text[:900]}")
-
-    def sec_look():
-        contact = os.environ.get("SEC_CONTACT", "").strip()
-        if not contact:
-            print("PROBE sec: no contact set")
-            return
-        sec = {"User-Agent": contact}
-        listed = {v["ticker"].upper(): int(v["cik_str"]) for v in json.loads(fetch.get("https://www.sec.gov/files/company_tickers.json", sec)).values()}
-        for tk in BUILDERS:
-            for n in [listed.get(tk)] + EARLIER.get(tk, []):
-                if not n:
-                    print(f"PROBE sec {tk}: not listed")
-                    continue
-                gaap = json.loads(fetch.get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{n:010d}.json", sec))["facts"].get("us-gaap", {})
-                time.sleep(0.3)
-                for tag in [t for t in gaap if t.startswith("PaymentsToAcquire") and ("Property" in t or "Productive" in t or "Equipment" in t)]:
-                    fs = [f for f in gaap[tag].get("units", {}).get("USD", []) if "start" in f]
-                    spans = {}
-                    for f in fs:
-                        k = round((fetch._d(f["end"]) - fetch._d(f["start"])).days / 91)
-                        spans[k] = spans.get(k, 0) + 1
-                    ends = sorted(f["end"] for f in fs)
-                    print(f"PROBE sec {tk} {n} {tag}: {len(fs)} facts, quarters long {dict(sorted(spans.items()))}, {ends[:1]} to {ends[-1:]}, forms {sorted({str(f.get('form')) for f in fs})}")
-                for tags in ([CAPEX[0]], [CAPEX[1]]):
-                    q = cash_quarters([gaap], tags)
-                    print(f"PROBE sec {tk} {n} {tags[0]}: {len(q)} quarters;", " ".join(f"{qname(i)}:{round(q[i] / 1e6)}" for i in sorted(q)[-9:]))
-
-    show("reporters", comtrade_names)
-    show("oecd", oecd_look)
-    show("fred", fred_look)
-    show("other", other_look)
-    show("sec", sec_look)
-    show("comtrade", comtrade_look)
+                                "quarter it mostly falls in and taken as first filed; cars rows: cars registered or sold in each month from start, not seasonally adjusted, where "
+                                "unit says what is counted and src who publishes it; national counts differ in what they take in (Japan's leaves out mini cars), so compare a "
+                                "country with itself over time; no public source of this kind was found for China, India or Mexico")] + capex + cars)
 
 
 # ---------------------------------------------------------------- run
@@ -532,12 +453,9 @@ def main():
     a = ap.parse_args()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    only = [x for x in (a.only or "probe,demand").split(",") if x]  # for now a first look at the sources; the full run follows
-    if "probe" in only:
-        probe()
     jobs = {"demand": fetch_demand, "imports": lambda p: fetch_imports(p, a.budget * 60)}
     for name, fn in jobs.items():
-        if only and name not in only:
+        if a.only and name not in a.only.split(","):
             continue
         try:
             fn(out / f"{name}.json")
