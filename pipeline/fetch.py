@@ -66,6 +66,8 @@ def old(path):
 # ---------------------------------------------------------------- SEC: quarterly company figures
 
 # ticker: (name shown, tier, group used for the two-speed comparison)
+# Not here because the SEC holds no quarterly figures for them in this form: STMicroelectronics, GlobalFoundries, ASML, Samsung, SK hynix
+# and other companies that report under foreign rules.
 TIERS = ["Equipment and materials", "Chipmakers", "Packaging and test", "Distributors", "Contract manufacturers", "Device and server makers"]
 COMPANIES = {
     "AMAT": ("Applied Materials", 0, ""), "LRCX": ("Lam Research", 0, ""), "KLAC": ("KLA", 0, ""), "TER": ("Teradyne", 0, ""),
@@ -73,8 +75,8 @@ COMPANIES = {
     "NVDA": ("Nvidia", 1, "ai"), "AMD": ("AMD", 1, "ai"), "AVGO": ("Broadcom", 1, "ai"), "MRVL": ("Marvell", 1, "ai"),
     "MU": ("Micron", 1, "memory"), "WDC": ("Western Digital", 1, "memory"), "SNDK": ("Sandisk", 1, "memory"),
     "TXN": ("Texas Instruments", 1, "broad"), "ADI": ("Analog Devices", 1, "broad"), "MCHP": ("Microchip", 1, "broad"), "ON": ("onsemi", 1, "broad"),
-    "NXPI": ("NXP", 1, "broad"), "STM": ("STMicroelectronics", 1, "broad"), "QCOM": ("Qualcomm", 1, "broad"), "INTC": ("Intel", 1, "broad"),
-    "SWKS": ("Skyworks", 1, "broad"), "QRVO": ("Qorvo", 1, "broad"), "GFS": ("GlobalFoundries", 1, "broad"), "MPWR": ("Monolithic Power", 1, "broad"),
+    "NXPI": ("NXP", 1, "broad"), "QCOM": ("Qualcomm", 1, "broad"), "INTC": ("Intel", 1, "broad"),
+    "SWKS": ("Skyworks", 1, "broad"), "MPWR": ("Monolithic Power", 1, "broad"),
     "AMKR": ("Amkor", 2, ""),
     "ARW": ("Arrow Electronics", 3, "broad"), "AVT": ("Avnet", 3, "broad"),
     "FLEX": ("Flex", 4, ""), "JBL": ("Jabil", 4, ""), "SANM": ("Sanmina", 4, ""), "CLS": ("Celestica", 4, ""),
@@ -102,10 +104,11 @@ def flow_quarters(gaap, tags):
 
     Companies report three single quarters and a full year, so the fourth quarter is the
     year less the first nine months. A later filing of the same period replaces an earlier one.
+    Companies change the name they file a figure under, so every name in `tags` is read; where two
+    names give the same period the earlier name in the list wins.
     """
-    out = {}
-    for tag in tags:
-        single, part, year = {}, {}, {}
+    single, part, year = {}, {}, {}
+    for rank, tag in enumerate(tags):
         for f in gaap.get(tag, {}).get("units", {}).get("USD", []):
             if "start" not in f or not str(f.get("form", "")).startswith(("10-Q", "10-K")):
                 continue
@@ -113,20 +116,22 @@ def flow_quarters(gaap, tags):
             box, key = (single, f["end"]) if 80 <= n <= 100 else (part, (f["start"], f["end"])) if 255 <= n <= 290 else (year, f["end"]) if 350 <= n <= 380 else (None, None)
             if box is None:
                 continue
-            if key not in box or f.get("filed", "") > box[key][0]:
-                box[key] = (f.get("filed", ""), f["val"], f["start"])
-        got = {end: v for end, (_, v, _) in single.items()}
-        for end, (_, total, start) in year.items():
-            if end in got:
-                continue
-            nine = [v for (s, e), (_, v, _) in part.items() if abs((_d(s) - _d(start)).days) <= 7 and e < end]
-            three = [v for e, v in got.items() if start < e < end and (_d(end) - _d(e)).days > 60]
-            if nine:
-                got[end] = total - max(nine)
-            elif len(three) == 3:
-                got[end] = total - sum(three)
-        for end, v in got.items():
-            out.setdefault(_label(end), v)
+            new = (-rank, f.get("filed", ""))
+            if key not in box or new > box[key][0]:
+                box[key] = (new, f["val"], f["start"])
+    got = {end: v for end, (_, v, _) in single.items()}
+    for end, (_, total, start) in year.items():
+        if end in got:
+            continue
+        nine = [v for (s, e), (_, v, _) in part.items() if abs((_d(s) - _d(start)).days) <= 7 and e < end]
+        three = [v for e, v in got.items() if start < e < end and (_d(end) - _d(e)).days > 60]
+        if nine:
+            got[end] = total - max(nine)
+        elif len(three) == 3:
+            got[end] = total - sum(three)
+    out = {}
+    for end, v in got.items():
+        out.setdefault(_label(end), v)
     return out
 
 
@@ -191,6 +196,9 @@ def fetch_companies(out):
             return was.get(tk), f"{name} ({tk}): {type(e).__name__}" + (", kept last week's figures" if tk in was else "")
         gaap = facts.get("us-gaap", {})
         rev, cogs, inv = flow_quarters(gaap, SALES), flow_quarters(gaap, COSTS), stock_quarters(gaap, STOCK)
+        for q, gp in flow_quarters(gaap, ["GrossProfit"]).items():  # some companies file sales and gross profit but not the cost between them
+            if q not in cogs and q in rev:
+                cogs[q] = rev[q] - gp
         qs = [q for q in rev if q >= 0]
         if len(qs) < 8:
             return None, f"{name} ({tk}): too few quarterly figures ({len(qs)})"
@@ -484,22 +492,43 @@ def comtrade(cmd, year):
     return out, len(rows)
 
 
+def comtrade_mirror(cmd, year, origin):
+    """What the listed destinations say they imported from one country: {destination: $bn}."""
+    url = ("https://comtradeapi.un.org/public/v1/preview/C/A/HS?reporterCode=" + ",".join(str(c) for c in PARTNERS if c and c != origin) + f"&partnerCode={origin}"
+           + f"&period={year}&cmdCode={cmd}&flowCode=M")
+    out = {}
+    for r in json.loads(get(url, ME, tries=4, timeout=90)).get("data", []):
+        if r.get("partner2Code", 0) not in (0, None) or r.get("motCode", 0) not in (0, None) or r.get("customsCode", "C00") != "C00":
+            continue
+        d, v = PLACES.get(r["reporterCode"]), r.get("primaryValue")
+        if d and v:
+            out[d] = v / 1e9
+    return out
+
+
 def fetch_flows(out):
     """Exports reported by the main producing countries, by destination. Years already held are kept;
-    the two latest years and anything missing are asked for again, slowly, because the free service is rationed."""
+    the two latest years and anything missing are asked for again, slowly, because the free service is rationed.
+
+    A country that has not yet reported a year is estimated: its last reported flows, moved by the growth in
+    what its partners say they imported from it. Estimates are marked e=1 and replaced once the country reports."""
     have = {}
     for o in old(out):
         if o.get("k") == "flow":
             have.setdefault((o["g"], o["y"]), []).append(o)
     this = date.today().year
-    failed, asked = [], 0
+    failed, asked = [], [0]
+
+    def pace():
+        if asked[0]:
+            time.sleep(13)
+        asked[0] += 1
+
     for cmd in GOODS:
         for year in range(FIRST_FLOW_YEAR, this + 1):
-            if (cmd, year) in have and year < this - 2:
+            if (cmd, year) in have and year < this - 2 and not any(r.get("e") for r in have[(cmd, year)]):
                 continue
-            if asked:
-                time.sleep(13)
-            asked += 1
+            pace()
             try:
                 rows, raw = comtrade(cmd, year)
                 if rows:
@@ -510,20 +539,65 @@ def fetch_flows(out):
                 failed.append(f"{GOODS[cmd]} {year}: {type(e).__name__} {e}")
                 if isinstance(e, urllib.error.HTTPError) and e.code == 429:
                     time.sleep(60)
+
+    mirror, estimated = {}, []
+
+    def seen(cmd, year, origin):
+        if (cmd, year, origin) not in mirror:
+            pace()
+            mirror[(cmd, year, origin)] = comtrade_mirror(cmd, year, origin)
+        return mirror[(cmd, year, origin)]
+
+    for cmd in GOODS:
+        years = sorted(y for (c, y) in have if c == cmd)
+        for year in years:
+            have[(cmd, year)] = rows = [r for r in have[(cmd, year)] if not r.get("e")]  # old estimates are rebuilt below
+            reported = {r["o"] for r in rows}
+            if len(reported) < 8:
+                continue
+            for code in EXPORTERS:
+                o = PLACES[code]
+                base = max((y for y in years if y < year and any(r["o"] == o and not r.get("e") for r in have[(cmd, y)])), default=None)
+                if o in reported or base is None or year - base > 3:
+                    continue
+                try:
+                    a, b = seen(cmd, base, code), seen(cmd, year, code)
+                except Exception as e:  # noqa: BLE001
+                    failed.append(f"{GOODS[cmd]} {year}, partners of {o}: {type(e).__name__} {e}")
+                    continue
+                both = [d for d in a if d in b and a[d] > 0]
+                if len(both) < 5:
+                    continue
+                overall = sum(b[d] for d in both) / sum(a[d] for d in both)
+                for r in have[(cmd, base)]:
+                    if r["o"] == o and not r.get("e"):
+                        d = r["d"]
+                        k = overall if d == "WLD" or d not in both or a[d] < 0.05 else min(5.0, max(0.2, b[d] / a[d]))
+                        rows.append(dict(k="flow", y=year, g=cmd, o=o, d=d, v=round(r["v"] * k, 3), e=1))
+                estimated.append(dict(g=cmd, y=year, o=o, base=base, growth=round((overall - 1) * 100, 1)))
     for f in failed:
         print("FAILED flows:", f)
+    for e in estimated:
+        print(f"flows: estimated {GOODS[e['g']]} {e['y']} for {e['o']} from its {e['base']} report, partners' imports {e['growth']:+.1f}%")
     rows = [r for key in sorted(have) for r in have[key]]
     years = sorted({r["y"] for r in rows})
-    print(f"flows: asked {asked} times, {len(rows)} rows, years {years[:1]}..{years[-1:]}")
+    print(f"flows: asked {asked[0]} times, {len(rows)} rows, years {years[:1]}..{years[-1:]}")
     if rows:
-        write(out, [dict(k="info", asof=TODAY, unit="$bn a year", goods=GOODS, failed=failed,
-                         note="exports as reported by the country of origin (o) to the destination (d); WLD is the total to all destinations")] + rows)
+        write(out, [dict(k="info", asof=TODAY, unit="$bn a year", goods=GOODS, failed=failed, estimated=estimated,
+                         note="exports as reported by the country of origin (o) to the destination (d); WLD is the total to all destinations; "
+                              "e=1 marks an estimate for a country that had not yet reported that year")] + rows)
 
 
 # ---------------------------------------------------------------- chip plants: Wikipedia list, placed with GeoNames
 
 COUNTRY_FIX = {"uk": "United Kingdom", "u.k.": "United Kingdom", "us": "United States", "usa": "United States", "u.s.": "United States", "prc": "China", "roc": "Taiwan",
                "south korea": "South Korea", "korea": "South Korea", "republic of korea": "South Korea", "russia": "Russia", "czech republic": "Czechia", "holland": "Netherlands"}
+
+
+# Places the plant list names in a way the gazetteer does not: (country, name in the list) -> town to use.
+PLACE_FIX = {("TW", "southern taiwan science park"): "Tainan", ("TW", "central taiwan science park"): "Taichung", ("TW", "hsinchu science park"): "Hsinchu",
+             ("TW", "linkou"): "New Taipei", ("TW", "kaohsiung science park"): "Kaohsiung", ("JP", "kyushu"): "Kumamoto", ("JP", "miyasaki"): "Miyazaki",
+             ("JP", "kunamoto"): "Kumamoto", ("KR", "giheung"): "Yongin", ("KR", "kiheung"): "Yongin", ("KR", "hwasung"): "Hwaseong-si", ("CN", "lingang"): "Shanghai"}
 
 
 def plain(s):
@@ -599,6 +673,8 @@ def fetch_fabs(out):
             p = line.split("\t")
             countries[norm(p[4])] = (p[0], p[1])
     cities = {}  # (country, name) -> (population, lat, lon, proper name)
+    regions = {}  # (country, region name) -> its largest town, for plants listed only by prefecture, state or province
+    biggest = {}
     with zipfile.ZipFile(io.BytesIO(get("https://download.geonames.org/export/dump/cities1000.zip", ME, timeout=120))) as z:
         for line in z.read("cities1000.txt").decode("utf-8").splitlines():
             p = line.split("\t")
@@ -607,25 +683,51 @@ def fetch_fabs(out):
                 key = (p[8], norm(name))
                 if key[1] and (key not in cities or rec[0] > cities[key][0]):
                     cities[key] = rec
+            if (p[8], p[10]) not in biggest or rec[0] > biggest[(p[8], p[10])][0]:
+                biggest[(p[8], p[10])] = rec
+    for line in get("https://download.geonames.org/export/dump/admin1CodesASCII.txt", ME).decode("utf-8").splitlines():
+        p = line.split("\t")
+        cc, _, a1 = p[0].partition(".")
+        if (cc, a1) in biggest:
+            for name in (p[1], p[2]):
+                regions.setdefault((cc, norm(name)), biggest[(cc, a1)][:3] + (p[1],))
+    for (cc, name), town in PLACE_FIX.items():
+        if (cc, norm(town)) in cities:
+            cities[(cc, norm(name))] = cities[(cc, norm(town))]
+
+    def tidy(p):
+        p = re.sub(r"\b(city|county|district|prefecture|province|state|new area|science park|industrial park|technology park|high-tech zone|free trade zone)\b", " ", p, flags=re.I)
+        p = re.sub(r"-(shi|si|gun|ku|cho|machi|eup|gu|do|ken|dong)\b", "", p, flags=re.I)
+        return norm(re.sub(r"\d[\d-]*", " ", p))
+
+    def place(code, parts, plant):
+        """Most exact first: the named town, then a town in the plant's own name, then the region."""
+        for p in reversed(parts):
+            for cand in (norm(p), tidy(p)):
+                if (code, cand) in cities:
+                    return cities[(code, cand)]
+        name = re.sub(r"\b(factory|plant|works|operations?|site|fab|campus|semiconductors?|building|laboratory|line|phase|no|formerly|at)\b", " ", plant, flags=re.I)
+        for cand in [tidy(name)] + [w for w in tidy(name).split() if len(w) >= 5]:
+            if cand and (code, cand) in cities:
+                return cities[(code, cand)]
+        for p in reversed(parts):
+            for cand in (norm(p), tidy(p)):
+                if (code, cand) in regions:
+                    return regions[(code, cand)]
+        return None
+
     fabs, lost = [], []
     for r in rows:
         if len(r) < 9 or r[0].lower().startswith("company"):
             continue
         company, plant, where, cost, started, wafer, node, cap, products = (r + [""] * 9)[:9]
-        parts = [p.strip() for p in re.split(r",|\(|\)", where) if p.strip()]
+        parts = [p.strip() for p in re.split(r",|\(|\)|;|/", where) if p.strip()]
         if not parts:
             continue
-        cname = COUNTRY_FIX.get(parts[0].lower(), parts[0])
+        at = next((i for i in [0, len(parts) - 1] + list(range(1, len(parts) - 1)) if i < len(parts) and norm(COUNTRY_FIX.get(parts[i].lower(), parts[i])) in countries), None)
+        cname = COUNTRY_FIX.get(parts[at].lower(), parts[at]) if at is not None else parts[0]
         code = countries.get(norm(cname))
-        hit = None
-        if code:
-            for p in reversed(parts[1:] or parts):
-                for cand in (norm(p), norm(re.sub(r"\b(city|county|district|prefecture|province|new area|science park)\b", "", p, flags=re.I))):
-                    if (code[0], cand) in cities:
-                        hit = cities[(code[0], cand)]
-                        break
-                if hit:
-                    break
+        hit = place(code[0], parts[:at] + parts[at + 1:], plant) if code else None
         if not hit:
             lost.append(f"{company} | {plant} | {where}")
             continue
@@ -637,8 +739,8 @@ def fetch_fabs(out):
                          start=int(year.group(0)) if year else None, wafer=max(sizes) if sizes else None, node=min(nodes) if nodes else None,
                          cap=max(capn) if capn else None, makes=products[:70]))
     print(f"fabs: {len(rows)} rows in the list, {len(fabs)} placed, {len(lost)} not placed")
-    for x in lost[:40]:
-        print("   not placed:", x[:140])
+    for x in lost:
+        print("   not placed:", x[:160])
     if len(fabs) >= 100:
         write(out, [dict(k="info", asof=TODAY, placed=len(fabs), not_placed=len(lost), note="node is the smallest feature size listed, in nanometres; cap is wafers a month; wafer is the size in millimetres")] + fabs)
     else:
