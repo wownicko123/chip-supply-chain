@@ -17,7 +17,7 @@ const PAL = ['#7d92ff', '#d9b25f', '#5fd0b3', '#c08cf0', '#f08db5', '#e8825a', '
 const TONE = { good: '#5fd0b3', warn: '#d9b25f', bad: '#d46a6a', flat: '#969fc4', hot: '#f1d28c' };
 const DIVERGE = [[0, '#e0575b'], [0.25, '#7a3440'], [0.5, '#121831'], [0.75, '#44539f'], [1, '#9fb0ff']];
 
-const S = { speed: '2.5', good: '8542', flowView: 'globe', look: 'asia', plants: 'on', chain: 'growth', tw: 'growth', co: 'NVDA', move: 'index', region: 'level' };
+const S = { speed: '2.5', good: '8542', flowView: 'globe', look: 'asia', plants: 'on', chain: 'growth', tw: 'growth', co: 'NVDA', move: 'index', region: 'level', norm: 'off' };
 let END = 0, Y0 = 2005, Y1 = 2026, REC = [], Q0 = 2009, NQ = 0, TW0 = 0;
 let CO = [], TIERS = [], TW = [], LINKS = [], FLOWS = [], GOODS = {}, FABS = [], EST = [];
 const FLOWYEARS = {};
@@ -30,7 +30,19 @@ const LAY = (x = {}) => ({ paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0
   legend: { orientation: 'h', x: 0, y: 1.02, yanchor: 'bottom', font: { color: '#c3c9e6' } }, ...x });
 const AX = (x = {}) => ({ gridcolor: '#171d36', linecolor: '#2f3759', zerolinecolor: '#2f3759', automargin: true, ...x });
 const CFG = { responsive: true, displaylogo: false, topojsonURL: new URL('topojson/', location.href).href, modeBarButtonsToRemove: ['lasso2d', 'select2d', 'autoScale2d', 'toImage'] };
+/* Normalised view: each line is shown as its distance from its own average, in standard deviations, so one extreme line
+   cannot flatten the rest. The charts it applies to, and the chart being drawn now (set by the drawing loop). */
+const NORMABLE = new Set(['pChain', 'pTw', 'pK', 'pKdays', 'pKtw', 'pMem', 'pMemMargin', 'pMemDays', 'pMove', 'pPrice']);
+let CUR = '';
+const norming = id => S.norm === 'on' && NORMABLE.has(id);
+function normed(traces) {
+  return traces.map(t => { if (t.type === 'bar' || t.stackgroup || t.yaxis === 'y2' || !t.y) return t; const v = t.y.filter(x => x != null); if (v.length < 8) return t;
+    const m = v.reduce((p, x) => p + x, 0) / v.length, sd = Math.sqrt(v.reduce((p, x) => p + (x - m) ** 2, 0) / v.length) || 1;
+    return { ...t, _raw: t.y, customdata: t.y.map(x => x == null ? '' : num(x)), y: t.y.map(x => x == null ? null : Math.round((x - m) / sd * 100) / 100), hovertemplate: '%{y:+.1f} (actual %{customdata})' }; });
+}
 function plot(id, traces, layout, onClick) {
+  if (norming(id) && layout.yaxis) layout = { ...layout, annotations: [], shapes: [...(layout.shapes || []).filter(s => s.type === 'rect' || s.xref === 'x'), zeroLine],
+    yaxis: { ...layout.yaxis, type: 'linear', range: undefined, rangemode: 'normal', title: { text: "Each line against its own average (standard deviations)" } } };
   const el = $(id);
   Plotly.react(el, traces, layout, CFG);
   if (onClick && !el._bound) { el._bound = true; el.on('plotly_click', e => onClick(e.points[0])); }
@@ -54,12 +66,14 @@ function bands(start = '2005-01') {
 /* Cut each trace off at the month in view. A see-through copy of every whole line holds the axes still,
    and a dot marks the leading end of each line. */
 function reveal(traces) {
+  if (norming(CUR)) traces = normed(traces);
   const c = cutAt();
   if (c == null) return traces;
   const shown = [], extra = [];
   for (const t of traces) {
     let n = 0; while (n < t.x.length && mi(t.x[n]) <= c) n++;
     const cut = { ...t, x: t.x.slice(0, n), y: t.y.slice(0, n) };
+    if (t._raw) cut._raw = t._raw.slice(0, n);
     if (Array.isArray(t.customdata)) cut.customdata = t.customdata.slice(0, n);
     shown.push(cut);
     if (t.type === 'bar' || t.visible === 'legendonly' || t.stackgroup) continue;
@@ -284,7 +298,7 @@ const mapOk = k => { const a = MAPS[k].api(); return !!a && (!a.supported || a.s
 let globeOff = (() => { try { const c = document.createElement('canvas'); return !c.getContext('webgl2'); } catch (e) { return true; } })();
 function loadGlobe() {
   return loadGlobe.p || (loadGlobe.p = new Promise(done => { const add = (src, next) => { const t = document.createElement('script'); t.src = src; t.onload = next; t.onerror = () => done(false); document.head.appendChild(t); };
-    add('vendor/globe.gl.min.js', () => add('js/globe.js?v=20261222-6', () => done(true))); }));
+    add('vendor/globe.gl.min.js', () => add('js/globe.js?v=20261222-7', () => done(true))); }));
 }
 function dropGlobe() { globeOff = true; if (S.flowView === 'globe') S.flowView = 'lanes'; const b = document.querySelector('[data-k=flowView] [data-v=globe]'); if (b) b.hidden = true; }
 let mapSig = '', mapLook = '';
@@ -423,17 +437,22 @@ function pGi() {
     xaxis: AX({ type: 'date', hoverformat: '%b %Y', range: ['2011-01-01', im(END) + '-28'] }), yaxis: AX({ title: { text: 'Stock against its own five-year norm' }, fixedrange: true, range: [lo, hi], tickformat: '.2f' }) }));
 }
 /* The stock cycle: sales growth across, stock growth up. Each corner is a different state of demand. */
+/* One fixed frame for the whole record, so the picture does not rescale while it plays and nothing falls outside it. */
+let CLOCKR = 0;
+const clockR = () => { if (!CLOCKR) { let m = 30; for (const [t] of GI_T.slice(0, 2)) for (let q = 4; q < NQ; q++) for (const k of ['rev', 'inv']) { const g = growth(tier(t), q, k); if (g != null) m = Math.max(m, Math.abs(g)); } CLOCKR = Math.ceil(m / 10) * 10 + 10; } return CLOCKR; };
 function pGiClock() {
   if (!CO.length) return message('pGiClock', 'Company filings are not loaded');
-  const tr = [], i = inView(); let span = 30;
-  for (const [t, , name] of GI_T.slice(0, 2)) { const L = tier(t), last = latestQ(L, i), X = [], Y = [], T = [];
+  const tr = [], i = inView(), el = $('pGiClock'), sig = GI_T.slice(0, 2).map(([t]) => latestQ(tier(t), i)).join(); let span = 30, shown = 0;
+  if (el._sig === sig && el.data) return;                    // nothing new this month: the figures are quarterly
+  el._sig = sig;
+  for (const [t, , name] of GI_T.slice(0, 2)) { const L = tier(t), last = latestQ(L, i), X = [], Y = [], T = []; shown = Math.max(shown, last);
     for (let q = Math.max(4, last - 11); q <= last; q++) { const sx = growth(L, q), sy = growth(L, q, 'inv'); if (sx == null || sy == null) continue; X.push(Math.round(sx * 10) / 10); Y.push(Math.round(sy * 10) / 10); T.push(qName(q)); span = Math.max(span, Math.abs(sx), Math.abs(sy)); }
     if (!X.length) continue;
-    tr.push({ x: X, y: Y, text: T, name, mode: 'lines+markers', line: { color: TIERCOL[t], width: 1.6 }, marker: { size: X.map((_, k) => k === X.length - 1 ? 13 : 5), color: TIERCOL[t], line: { color: '#04050b', width: 1 } }, hovertemplate: '%{text}<br>Sales %{x:+.0f}%, stock %{y:+.0f}%<extra>' + name + '</extra>' }); }
+    tr.push({ x: X, y: Y, text: T, name, mode: 'lines+markers', line: { color: TIERCOL[t], width: 1.6 }, marker: { size: X.map((_, k) => k === X.length - 1 ? 14 : 4 + 3 * k / X.length), color: TIERCOL[t], opacity: X.map((_, k) => k === X.length - 1 ? 1 : .2 + .6 * k / X.length), line: { color: '#04050b', width: 1 } }, opacity: .9, hovertemplate: '%{text}<br>Sales %{x:+.0f}%, stock %{y:+.0f}%<extra>' + name + '</extra>' }); }
   if (!tr.length) return message('pGiClock', notYet());
-  const r = Math.min(160, Math.ceil(span / 10) * 10 + 10), lab = (x, y, text, c) => ({ x, y, xref: 'x', yref: 'y', text, showarrow: false, font: { size: 11.5, color: c }, align: 'center' });
+  const r = clockR(), lab = (x, y, text, c) => ({ x, y, xref: 'x', yref: 'y', text, showarrow: false, font: { size: 11.5, color: c }, align: 'center' });
   plot('pGiClock', tr, LAY({ margin: { l: 54, r: 14, t: 30, b: 44 }, shapes: [{ type: 'line', x0: -r, x1: r, y0: 0, y1: 0, line: { color: '#2f3759', width: 1 } }, { type: 'line', x0: 0, x1: 0, y0: -r, y1: r, line: { color: '#2f3759', width: 1 } }, { type: 'line', x0: -r, x1: r, y0: -r, y1: r, line: { color: '#2f3759', width: 1, dash: 'dot' } }],
-    annotations: [lab(-r * .55, r * .86, 'Sales falling, stock rising:<br>unsold goods, demand destruction', '#d46a6a'), lab(r * .55, r * .86, 'Both rising: building stock<br>to meet demand, spending ahead', '#d9b25f'), lab(r * .55, -r * .86, 'Sales rising, stock falling:<br>demand outrunning supply', '#5fd0b3'), lab(-r * .55, -r * .86, 'Both falling: running stock down,<br>orders cut', '#7d92ff')],
+    annotations: [lab(-r * .55, r * .86, 'Sales falling, stock rising:<br>unsold goods, demand destruction', '#d46a6a'), lab(r * .55, r * .86, 'Both rising: building stock<br>to meet demand, spending ahead', '#d9b25f'), lab(r * .55, -r * .86, 'Sales rising, stock falling:<br>demand outrunning supply', '#5fd0b3'), lab(-r * .55, -r * .86, 'Both falling: running stock down,<br>orders cut', '#7d92ff'), { xref: 'paper', yref: 'paper', x: .5, y: .5, text: qName(shown), showarrow: false, font: { family: FONT, size: 44, color: 'rgba(228,232,255,.09)' } }],
     xaxis: AX({ title: { text: 'Sales, % on a year earlier' }, range: [-r, r], fixedrange: true, zeroline: false }), yaxis: AX({ title: { text: 'Stock held, % on a year earlier' }, range: [-r, r], fixedrange: true, zeroline: false }) }));
 }
 const notYet = () => 'The record for this starts later';
@@ -567,7 +586,7 @@ function say(id, text) {
   e.hidden = !text;
 }
 const lines = id => ($(id).data || []).filter(t => t.name && t.opacity !== 0 && t.visible !== 'legendonly' && t.type !== 'bar' && t.x && t.x.length);
-const tail = t => { for (let i = t.y.length - 1; i >= 0; i--) if (t.y[i] != null) return [i, t.y[i]]; return null; };
+const tail = t => { const y = t._raw || t.y; for (let i = y.length - 1; i >= 0; i--) if (y[i] != null) return [i, y[i]]; return null; };   // the actual value, also when the chart is normalised
 const when = x => MON[+x.slice(5, 7) - 1] + ' ' + x.slice(0, 4);
 const spread = (id, unit, f = num) => { const L = lines(id).map(t => [t.name, tail(t), t]).filter(e => e[1]).sort((a, b) => b[1][1] - a[1][1]); if (L.length < 2) return ''; const hi = L[0], lo = L[L.length - 1]; return `To ${when(hi[2].x[hi[1][0]])}: ${hi[0]} holds the highest reading, ${f(hi[1][1])}${unit}; ${lo[0]} the lowest, ${f(lo[1][1])}${unit}.`; };
 const MSG = {
@@ -623,7 +642,7 @@ const MSG = {
 
 /* ---------- drawing only what is on screen ---------- */
 /* While the player runs, 'line' charts are redrawn every month and 'light' charts every year. */
-const CHARTS = [['gFlow', gFlow, 'light'], ['pFlowCube', pFlowCube, 'light'], ['pFlowTop', pFlowTop, 'light'], ['pExport', pExport, 'light'], ['pPlants', pPlants, 'light'], ['pGi', pGi, 'line'], ['pGiClock', pGiClock, 'light'], ['pGiZone', pGiZone, ''], ['pGiLead', pGiLead, ''], ['pChain', pChain, 'line'], ['pTw', pTw, 'line'], ['pCo', pCo, 'line'],
+const CHARTS = [['gFlow', gFlow, 'light'], ['pFlowCube', pFlowCube, 'light'], ['pFlowTop', pFlowTop, 'light'], ['pExport', pExport, 'light'], ['pPlants', pPlants, 'light'], ['pGi', pGi, 'line'], ['pGiClock', pGiClock, 'line'], ['pGiZone', pGiZone, ''], ['pGiLead', pGiLead, ''], ['pChain', pChain, 'line'], ['pTw', pTw, 'line'], ['pCo', pCo, 'line'],
   ['pTsmc', pTsmc, 'line'], ['pTsmcVs', pTsmcVs, 'line'], ['pTsmcQ', pTsmcQ, 'line'], ['pK', pK, 'line'], ['pKdays', pKdays, 'line'], ['pKtw', pKtw, 'line'], ['pMem', pMem, 'line'], ['pMemMargin', pMemMargin, 'line'], ['pMemDays', pMemDays, 'line'],
   ['pMove', pMove, 'line'], ['pCost', pCost, 'line'], ['pPrice', pPrice, 'line'], ['pOrders', pOrders, 'line'], ['pRegion', pRegion, 'line']];
 const onScreen = new Set(), stale = new Set();
@@ -633,14 +652,14 @@ const watcher = new IntersectionObserver(es => es.forEach(e => {
   if (e.target.id === 'gFlow') mapsRun(e.isIntersecting);
   if (!e.isIntersecting) return onScreen.delete(e.target.id);
   onScreen.add(e.target.id);
-  if (stale.delete(e.target.id)) { CHARTS.find(c => c[0] === e.target.id)[1](); tell(e.target.id); }
+  if (stale.delete(e.target.id)) { CUR = e.target.id; CHARTS.find(c => c[0] === e.target.id)[1](); tell(e.target.id); }
 }), { rootMargin: '250px' });
 function draw(level) {                // level: undefined = everything, 'year' or 'month' = a player step
   for (const [id, fn, mode] of CHARTS) {
     if ($(id).closest('[hidden]')) continue;
     if (level === 'month' && mode !== 'line') continue;
     if (!onScreen.has(id)) { stale.add(id); continue; }
-    fn(); tell(id);
+    CUR = id; fn(); tell(id);
   }
 }
 function controls() {
@@ -687,7 +706,11 @@ Promise.all(['companies', 'taiwan', 'macro', 'flows', 'fabs'].map(n => maybe(`da
   const ends = [];
   if (mk) { const info = mk.find(x => x.k === 'info') || {}; REC = (info.recessions || []).filter(s => s[1] >= '2000-01');
     for (const o of mk.filter(x => x.k === 'series')) { SER.set(o.id, { id: o.id, name: o.name, group: o.group, unit: o.unit, how: o.how, i0: mi(o.start), v: o.v }); ends.push(mi(o.start) + o.v.length - 1); } }
-  if (tw) { const info = tw.find(x => x.k === 'info'); TW0 = mi(info.first_month); LINKS = info.links; TW = tw.filter(x => x.k === 'co'); for (const c of TW) if (c.q && c.q.rev) c.Q = { name: c.name, id: c.id, rev: c.q.rev, cogs: c.q.cogs || [], inv: c.q.inv || [], capex: c.q.capex || [] };
+  if (tw) { const info = tw.find(x => x.k === 'info'); TW0 = mi(info.first_month); LINKS = info.links; TW = tw.filter(x => x.k === 'co');
+    /* Some companies first reported the parent's own sales and later the whole group's. The jump is a change of basis, not growth, so only the months after the latest such jump are kept. */
+    for (const c of TW) { const v = c.v, med = (p, q) => { const s = v.slice(Math.max(0, p), q).filter(x => x > 0).sort((x, y) => x - y); return s.length ? s[s.length >> 1] : null; };
+      for (let k = v.length - 12; k >= 12; k--) { if (!(v[k] > 0 && v[k - 1] > 0) || (v[k] / v[k - 1] < 4 && v[k - 1] / v[k] < 4)) continue; const p = med(k - 12, k), q = med(k, k + 12); if (p && q && (q / p > 4 || p / q > 4)) { for (let n = 0; n < k; n++) v[n] = null; break; } } }
+    for (const c of TW) if (c.q && c.q.rev) c.Q = { name: c.name, id: c.id, rev: c.q.rev, cogs: c.q.cogs || [], inv: c.q.inv || [], capex: c.q.capex || [] };
     for (const c of TW) { const one = twSum([c], c.name, 'TW:' + c.id); SER.set(one.level.id, one.level); SER.set(one.growth.id, one.growth); ends.push(TW0 + c.v.length - 1); }
     LINKS.forEach((name, l) => { const z = twSum(twLink(l), name, 'TW:link' + l); SER.set(z.level.id, z.level); SER.set(z.growth.id, z.growth); SER.set(z.index.id, z.index); });
     for (const g of ['ai', 'broad', 'dram', 'flash', 'modules']) { const L = twGrp(g); if (L.length) { const z = twSum(L, g, 'TW:' + g); SER.set(z.level.id, z.level); SER.set(z.growth.id, z.growth); } } }

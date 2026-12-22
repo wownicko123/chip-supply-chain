@@ -61,7 +61,8 @@ input[type=range]{accent-color:var(--gold);height:24px;margin:0;cursor:pointer}
 .lab{font-size:13px;color:var(--haze);display:grid;gap:4px}
 .bar{position:sticky;top:60px;z-index:15;background:rgba(6,8,18,.97);border:1px solid var(--line);margin-bottom:24px}
 .bar>div{padding:10px 12px}.bar>div+div{border-top:1px solid var(--line)}
-.player{display:grid;grid-template-columns:auto auto minmax(120px,1fr) auto auto;gap:10px 14px;align-items:center}
+.player{display:grid;grid-template-columns:auto auto minmax(120px,1fr) auto auto auto;gap:10px 14px;align-items:center}
+@media (max-width:1180px){.player{grid-template-columns:auto auto minmax(120px,1fr) auto auto}}
 .player output{font:400 20px/1 var(--display);color:var(--gold);min-width:3.2em;font-variant-numeric:tabular-nums}
 
 /* panels */
