@@ -617,6 +617,7 @@ Promise.all(['companies', 'taiwan', 'macro', 'flows', 'fabs'].map(n => maybe(`da
     LINKS.forEach((name, l) => { const z = twSum(twLink(l), name, 'TW:link' + l); SER.set(z.level.id, z.level); SER.set(z.growth.id, z.growth); SER.set(z.index.id, z.index); });
     for (const g of ['ai', 'broad', 'dram', 'flash', 'modules']) { const L = twGrp(g); if (L.length) { const z = twSum(L, g, 'TW:' + g); SER.set(z.level.id, z.level); SER.set(z.growth.id, z.growth); } } }
   if (co) { const info = co.find(x => x.k === 'info'); Q0 = +info.first_quarter.slice(0, 4); TIERS = info.tiers; CO = co.filter(x => x.k === 'co'); }
+  for (const c of CO) for (const k of ['rev', 'cogs']) c[k] = c[k].map(v => v > 0 ? v : null);   // a negative quarter is a filing artefact, not a figure
   NQ = Math.max(0, ...CO.map(c => c.rev.length), ...TW.filter(c => c.Q).map(c => c.Q.rev.length));
   for (const c of [...CO, ...TW.map(c => c.Q).filter(Boolean)]) for (const k of ['rev', 'cogs', 'inv', 'capex']) if (c[k]) while (c[k].length < NQ) c[k].push(null);
   if (fl) { FLOWS = fl.filter(x => x.k === 'flow'); GOODS = (fl.find(x => x.k === 'info') || {}).goods || {}; EST = (fl.find(x => x.k === 'info') || {}).estimated || []; for (const g of Object.keys(GOODS)) FLOWYEARS[g] = [...new Set(FLOWS.filter(r => r.g === g && r.d === 'WLD').map(r => r.y))].sort(); }

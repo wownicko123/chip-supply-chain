@@ -142,7 +142,8 @@ def flow_quarters(gaap, tags):
             got[end] = total - sum(three)
     out = {}
     for end, v in got.items():
-        out.setdefault(_label(end), v)
+        if v > 0:  # a fourth quarter that comes out negative means the year and the quarters do not belong together
+            out.setdefault(_label(end), v)
     return out
 
 
