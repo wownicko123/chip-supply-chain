@@ -273,7 +273,7 @@ function flowState() {
 /* The largest flow and largest exporter in any year, so lanes thicken as trade grows instead of being rescaled each year. */
 const FMAX = {};
 function flowMax() {
-  if (!FMAX[S.good]) { let vmax = 0, tmax = 0; for (const r of FLOWS) if (r.g === S.good && AT[r.o]) { if (r.d === 'WLD') tmax = Math.max(tmax, r.v); else if (AT[r.d]) vmax = Math.max(vmax, r.v); } FMAX[S.good] = { vmax, tmax }; }
+  if (!FMAX[S.good]) { let vmax = 0, tmax = 0; for (const r of FLOWS) if (r.g === S.good && AT[r.o]) { if (r.d === 'WLD') tmax = Math.max(tmax, r.v); else if (AT[r.d]) vmax = Math.max(vmax, r.v); } FMAX[S.good] = { vmax, tmax, maxFlow: vmax, maxTotal: tmax }; }
   return FMAX[S.good];
 }
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -284,7 +284,7 @@ const mapOk = k => { const a = MAPS[k].api(); return !!a && (!a.supported || a.s
 let globeOff = (() => { try { const c = document.createElement('canvas'); return !c.getContext('webgl2'); } catch (e) { return true; } })();
 function loadGlobe() {
   return loadGlobe.p || (loadGlobe.p = new Promise(done => { const add = (src, next) => { const t = document.createElement('script'); t.src = src; t.onload = next; t.onerror = () => done(false); document.head.appendChild(t); };
-    add('vendor/globe.gl.min.js', () => add('js/globe.js?v=20261222-2', () => done(true))); }));
+    add('vendor/globe.gl.min.js', () => add('js/globe.js?v=20261222-3', () => done(true))); }));
 }
 function dropGlobe() { globeOff = true; if (S.flowView === 'globe') S.flowView = 'lanes'; const b = document.querySelector('[data-k=flowView] [data-v=globe]'); if (b) b.hidden = true; }
 let mapSig = '', mapLook = '';
@@ -640,7 +640,7 @@ Promise.all(['companies', 'taiwan', 'macro', 'flows', 'fabs'].map(n => maybe(`da
 
   document.querySelectorAll('.seg button').forEach(b => { b.onclick = () => set({ [b.parentNode.dataset.k]: b.dataset.v }); });
   $('co').onchange = e => set({ co: e.target.value });
-  $('insetx').onclick = () => { const shut = $('inset').classList.toggle('shut'); $('insetx').textContent = shut ? 'Show the cube' : 'Hide'; $('insetx').setAttribute('aria-expanded', !shut); if (!shut) pFlowCube(); };
+  $('insetx').onclick = () => { const shut = $('inset').classList.toggle('shut'); $('insetx').textContent = shut ? 'Show the cube' : 'Hide'; $('insetx').setAttribute('aria-expanded', !shut); if (!shut) pFlowCube(); for (const k in MAPS) { const m = MAPS[k].api(); if (m && MAPS[k].ready && m.resize) m.resize(); } };
   $('play').onclick = play;
   $('reset').onclick = () => { stop(); P.reveal = false; render(); };
   $('scrub').oninput = e => { stop(); showYear(+e.target.value); render('year'); };
