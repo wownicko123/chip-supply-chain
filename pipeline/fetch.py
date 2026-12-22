@@ -6,10 +6,11 @@ failure is printed, so one outage does not empty the page.
 
 Outputs, in --out:
   companies.json  quarterly sales, cost of sales and inventory for US-listed companies at
-                  each tier of the chain, from their SEC filings; TSMC's yearly figures
+                  each tier of the chain, from their SEC filings
   taiwan.json     monthly sales of Taiwan-listed companies along the chain, as disclosed
                   to the Taiwan Stock Exchange (read through FinMind, checked against the
-                  exchange's own latest-month file)
+                  exchange's own latest-month file), and their quarterly sales, cost of
+                  sales, inventory and spending on plants from their published accounts
   macro.json      monthly series: production, capacity use, orders, inventories, prices,
                   freight by rail, road, air and sea (FRED); chip sales by region (WSTS);
                   the New York Fed's supply chain pressure index
@@ -68,12 +69,15 @@ def old(path):
 # ticker: (name shown, tier, group used for the two-speed comparison)
 # Not here because the SEC holds no quarterly figures for them in this form: STMicroelectronics, GlobalFoundries, ASML, Samsung, SK hynix
 # and other companies that report under foreign rules.
-TIERS = ["Equipment and materials", "Chipmakers", "Packaging and test", "Distributors", "Contract manufacturers", "Device and server makers"]
+TIERS = ["Equipment and materials", "Chipmakers", "Packaging and test", "Distributors", "Contract manufacturers", "Device and server makers", "Hard drive makers"]
+# What each memory and storage maker mostly sells, for the question "which kind of memory is short?"
+KIND = {"MU": "DRAM and NAND flash", "SNDK": "NAND flash", "WDC": "Hard drives", "STX": "Hard drives"}
 COMPANIES = {
     "AMAT": ("Applied Materials", 0, ""), "LRCX": ("Lam Research", 0, ""), "KLAC": ("KLA", 0, ""), "TER": ("Teradyne", 0, ""),
     "ENTG": ("Entegris", 0, ""), "MKSI": ("MKS Instruments", 0, ""), "ONTO": ("Onto Innovation", 0, ""),
     "NVDA": ("Nvidia", 1, "ai"), "AMD": ("AMD", 1, "ai"), "AVGO": ("Broadcom", 1, "ai"), "MRVL": ("Marvell", 1, "ai"),
-    "MU": ("Micron", 1, "memory"), "WDC": ("Western Digital", 1, "memory"), "SNDK": ("Sandisk", 1, "memory"),
+    "MU": ("Micron", 1, "memory"), "SNDK": ("Sandisk", 1, "memory"),
+    "WDC": ("Western Digital", 6, "memory"), "STX": ("Seagate", 6, "memory"),
     "TXN": ("Texas Instruments", 1, "broad"), "ADI": ("Analog Devices", 1, "broad"), "MCHP": ("Microchip", 1, "broad"), "ON": ("onsemi", 1, "broad"),
     "NXPI": ("NXP", 1, "broad"), "QCOM": ("Qualcomm", 1, "broad"), "INTC": ("Intel", 1, "broad"),
     "SWKS": ("Skyworks", 1, "broad"), "MPWR": ("Monolithic Power", 1, "broad"),
@@ -150,33 +154,6 @@ def stock_quarters(gaap, tags):
     return out
 
 
-def tsmc_years(facts):
-    """TSMC files yearly figures with the SEC under international accounting rules, in NT$."""
-    ifrs = facts.get("ifrs-full", {})
-
-    def yearly(tag, held=False):
-        out = {}
-        for f in ifrs.get(tag, {}).get("units", {}).get("TWD", []):
-            if held != ("start" not in f):
-                continue
-            if not held and not 350 <= (_d(f["end"]) - _d(f["start"])).days <= 380:
-                continue
-            if f["end"][5:] != "12-31":
-                continue
-            y = int(f["end"][:4])
-            if y not in out or f.get("filed", "") > out[y][0]:
-                out[y] = (f.get("filed", ""), f["val"])
-        return {y: v for y, (_, v) in out.items()}
-
-    data = {"rev": yearly("Revenue"), "cogs": yearly("CostOfSales"), "inv": yearly("Inventories", True),
-            "capex": yearly("PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities")}
-    years = sorted({y for d in data.values() for y in d})
-    row = dict(k="tsmc_year", unit="NT$bn", years=years)
-    for key, d in data.items():
-        row[key] = [None if d.get(y) is None else round(d[y] / 1e9, 1) for y in years]
-    return row
-
-
 def fetch_companies(out):
     contact = os.environ.get("SEC_CONTACT", "").strip()
     if not contact:
@@ -205,7 +182,7 @@ def fetch_companies(out):
         n = max(qs) + 1
         col = lambda d: [None if d.get(q) is None else round(d[q] / 1e6) for q in range(n)]  # noqa: E731
         time.sleep(0.3)
-        return dict(k="co", tk=tk, name=name, sec=listed[tk][1], tier=tier, group=group, rev=col(rev), cogs=col(cogs), inv=col(inv)), None
+        return dict(k="co", tk=tk, name=name, sec=listed[tk][1], tier=tier, group=group, kind=KIND.get(tk, ""), rev=col(rev), cogs=col(cogs), inv=col(inv)), None
 
     rows, missed = [], []
     with ThreadPoolExecutor(3) as ex:  # the SEC allows ten requests a second; this stays well under
@@ -214,17 +191,11 @@ def fetch_companies(out):
                 rows.append(row)
             if miss:
                 missed.append(miss)
-    extra = []
-    try:
-        extra.append(tsmc_years(json.loads(get("https://data.sec.gov/api/xbrl/companyfacts/CIK0001046179.json", sec))["facts"]))
-    except Exception as e:  # noqa: BLE001
-        missed.append(f"TSMC yearly figures: {type(e).__name__}")
-        extra += [o for o in old(out) if o.get("k") == "tsmc_year"]
     for m in missed:
         print("no filings:", m)
     if len(rows) >= 10:
         write(out, [dict(k="info", asof=TODAY, first_quarter=f"{Q0}Q1", unit="$m", tiers=TIERS, missed=missed,
-                         note="rev, cogs and inv are by calendar quarter from first_quarter; a company's quarter is placed in the calendar quarter it mostly falls in")] + rows + extra)
+                         note="rev, cogs and inv are by calendar quarter from first_quarter; a company's quarter is placed in the calendar quarter it mostly falls in")] + rows)
     else:
         print("FAILED companies: too few companies came back, keeping last week's file")
 
@@ -240,7 +211,7 @@ TAIWAN = {
     "2408": ("Nanya (DRAM)", 3, "dram"), "2344": ("Winbond (DRAM and NOR flash)", 3, "dram"), "2337": ("Macronix (NOR and NAND flash)", 3, "flash"),
     "8299": ("Phison (NAND controllers)", 3, "flash"), "3260": ("ADATA (memory modules)", 3, "modules"),
     "3711": ("ASE", 4, ""), "2449": ("KYEC", 4, ""), "6239": ("Powertech", 4, ""),
-    "3702": ("WPG", 5, "broad"), "3036": ("WT Micro", 5, "broad"), "2347": ("Synnex", 5, "broad"),
+    "3702": ("WPG", 5, ""), "3036": ("WT Micro", 5, ""), "2347": ("Synnex", 5, ""),
     "2317": ("Hon Hai (Foxconn)", 6, ""), "4938": ("Pegatron", 6, ""), "3231": ("Wistron", 6, ""), "2324": ("Compal", 6, ""), "2356": ("Inventec", 6, ""),
     "2382": ("Quanta", 7, "ai"), "6669": ("Wiwynn", 7, "ai"),
 }
@@ -249,6 +220,38 @@ TW0 = "2002-01"
 
 def _mi(s):
     return int(s[:4]) * 12 + int(s[5:7]) - 1
+
+
+def finmind(dataset, sid, start):
+    return json.loads(get(f"https://api.finmindtrade.com/api/v4/data?dataset={dataset}&data_id={sid}&start_date={start}", ME)).get("data", [])
+
+
+def tw_quarters(sid, with_capex):
+    """A Taiwan company's quarterly accounts, NT$bn, by calendar quarter from Q0: sales, cost of sales, stock held at the
+    quarter's end and, for companies that run plants, what they spent on buildings and machines."""
+    qi = lambda d: (int(d[:4]) - Q0) * 4 + (int(d[5:7]) - 1) // 3  # noqa: E731
+    cols = {"rev": {}, "cogs": {}, "inv": {}, "capex": {}}
+    for r in finmind("TaiwanStockFinancialStatements", sid, "2012-01-01"):
+        key = {"Revenue": "rev", "CostOfGoodsSold": "cogs"}.get(r["type"])
+        if key:
+            cols[key][qi(r["date"])] = r["value"]
+    time.sleep(1.2)
+    for r in finmind("TaiwanStockBalanceSheet", sid, "2012-01-01"):
+        if r["type"] == "Inventories":
+            cols["inv"][qi(r["date"])] = r["value"]
+    if with_capex:
+        time.sleep(1.2)
+        ytd = {r["date"]: -r["value"] for r in finmind("TaiwanStockCashFlowsStatement", sid, "2012-01-01") if r["type"] == "PropertyAndPlantAndEquipment"}
+        before = {"06": "03-31", "09": "06-30", "12": "09-30"}  # the cash flow statement runs from the start of the year, so take the quarter before away
+        for d, v in ytd.items():
+            if d[5:7] == "03":
+                cols["capex"][qi(d)] = v
+            elif d[:5] + before.get(d[5:7], "") in ytd:
+                cols["capex"][qi(d)] = v - ytd[d[:5] + before[d[5:7]]]
+    if len(cols["rev"]) < 8:
+        raise ValueError(f"only {len(cols['rev'])} quarters")
+    n = max(q for c in cols.values() for q in c) + 1
+    return {k: [None if q not in c else round(c[q] / 1e9, 3) for q in range(n)] for k, c in cols.items() if c}
 
 
 def fetch_taiwan(out):
@@ -284,7 +287,15 @@ def fetch_taiwan(out):
             for m, x in series.items():
                 if m >= TW0:
                     v[_mi(m) - _mi(TW0)] = round(x / 1e9, 3)
-            rows.append(dict(k="co", id=sid, name=name, link=link, group=group, v=v))
+            row = dict(k="co", id=sid, name=name, link=link, group=group, v=v)
+            time.sleep(1.2)
+            try:
+                row["q"] = tw_quarters(sid, with_capex=link in (1, 3))
+            except Exception as e:  # noqa: BLE001
+                failed.append(f"{name} ({sid}) quarterly accounts: {type(e).__name__} {e}")
+                if "q" in was.get(sid, {}):
+                    row["q"] = was[sid]["q"]
+            rows.append(row)
         except Exception as e:  # noqa: BLE001
             failed.append(f"{name} ({sid}): {type(e).__name__} {e}")
             if sid in was:
@@ -296,7 +307,8 @@ def fetch_taiwan(out):
         print("MISMATCH taiwan:", f)
     print(f"taiwan: {checked} companies' latest month checked against the exchange's own file, {len(off)} differed")
     if len(rows) >= 10:
-        write(out, [dict(k="info", asof=TODAY, first_month=TW0, unit="NT$bn", links=LINKS, failed=failed, checked=checked, differed=off)] + rows)
+        write(out, [dict(k="info", asof=TODAY, first_month=TW0, first_quarter=f"{Q0}Q1", unit="NT$bn", links=LINKS, failed=failed, checked=checked, differed=off,
+                         note="v is monthly sales from first_month; q holds quarterly sales, cost of sales, stock held and spending on plants by calendar quarter from first_quarter")] + rows)
     else:
         print("FAILED taiwan: too few companies came back, keeping last week's file")
 
@@ -596,8 +608,10 @@ COUNTRY_FIX = {"uk": "United Kingdom", "u.k.": "United Kingdom", "us": "United S
 
 # Places the plant list names in a way the gazetteer does not: (country, name in the list) -> town to use.
 PLACE_FIX = {("TW", "southern taiwan science park"): "Tainan", ("TW", "central taiwan science park"): "Taichung", ("TW", "hsinchu science park"): "Hsinchu",
-             ("TW", "linkou"): "New Taipei", ("TW", "kaohsiung science park"): "Kaohsiung", ("JP", "kyushu"): "Kumamoto", ("JP", "miyasaki"): "Miyazaki",
-             ("JP", "kunamoto"): "Kumamoto", ("KR", "giheung"): "Yongin", ("KR", "kiheung"): "Yongin", ("KR", "hwasung"): "Hwaseong-si", ("CN", "lingang"): "Shanghai"}
+             ("TW", "linkou"): "New Taipei", ("TW", "kaohsiung science park"): "Kaohsiung", ("TW", "chunan"): "Zhunan|Miaoli", ("TW", "longtan"): "Longtan|Taoyuan",
+             ("TW", "taipei country"): "Taipei", ("JP", "kyushu"): "Kumamoto", ("JP", "miyasaki"): "Miyazaki", ("JP", "kunamoto"): "Kumamoto",
+             ("KR", "giheung"): "Yongin", ("KR", "kiheung"): "Yongin", ("KR", "hwasung"): "Hwaseong", ("KR", "eumsung kun"): "Eumseong|Chungju",
+             ("CN", "lingang"): "Shanghai"}
 
 
 def plain(s):
@@ -671,7 +685,7 @@ def fetch_fabs(out):
     for line in get("https://download.geonames.org/export/dump/countryInfo.txt", ME).decode("utf-8").splitlines():
         if line and not line.startswith("#"):
             p = line.split("\t")
-            countries[norm(p[4])] = (p[0], p[1])
+            countries[norm(p[4])] = countries[norm(re.sub(r"^the ", "", p[4], flags=re.I))] = (p[0], p[1])
     cities = {}  # (country, name) -> (population, lat, lon, proper name)
     regions = {}  # (country, region name) -> its largest town, for plants listed only by prefecture, state or province
     biggest = {}
@@ -680,9 +694,9 @@ def fetch_fabs(out):
             p = line.split("\t")
             rec = (int(p[14] or 0), round(float(p[4]), 3), round(float(p[5]), 3), p[1])
             for name in {p[1], p[2], *p[3].split(",")}:
-                key = (p[8], norm(name))
-                if key[1] and (key not in cities or rec[0] > cities[key][0]):
-                    cities[key] = rec
+                for key in {(p[8], norm(name)), (p[8], re.sub(r" (si|shi|gun|city)$", "", norm(name)))}:  # "Yongin-si" is also found as "Yongin"
+                    if key[1] and (key not in cities or rec[0] > cities[key][0]):
+                        cities[key] = rec
             if (p[8], p[10]) not in biggest or rec[0] > biggest[(p[8], p[10])][0]:
                 biggest[(p[8], p[10])] = rec
     for line in get("https://download.geonames.org/export/dump/admin1CodesASCII.txt", ME).decode("utf-8").splitlines():
@@ -691,8 +705,9 @@ def fetch_fabs(out):
         if (cc, a1) in biggest:
             for name in (p[1], p[2]):
                 regions.setdefault((cc, norm(name)), biggest[(cc, a1)][:3] + (p[1],))
-    for (cc, name), town in PLACE_FIX.items():
-        if (cc, norm(town)) in cities:
+    for (cc, name), towns in PLACE_FIX.items():
+        town = next((t for t in towns.split("|") if (cc, norm(t)) in cities), None)
+        if town:
             cities[(cc, norm(name))] = cities[(cc, norm(town))]
 
     def tidy(p):
@@ -700,34 +715,40 @@ def fetch_fabs(out):
         p = re.sub(r"-(shi|si|gun|ku|cho|machi|eup|gu|do|ken|dong)\b", "", p, flags=re.I)
         return norm(re.sub(r"\d[\d-]*", " ", p))
 
-    def place(code, parts, plant):
-        """Most exact first: the named town, then a town in the plant's own name, then the region."""
+    def place(code, parts, plant, country):
+        """Most exact first: the named town, then a town in the plant's own name, then the first word of the place, then the region."""
         for p in reversed(parts):
             for cand in (norm(p), tidy(p)):
                 if (code, cand) in cities:
                     return cities[(code, cand)]
-        name = re.sub(r"\b(factory|plant|works|operations?|site|fab|campus|semiconductors?|building|laboratory|line|phase|no|formerly|at)\b", " ", plant, flags=re.I)
-        for cand in [tidy(name)] + [w for w in tidy(name).split() if len(w) >= 5]:
+        name = tidy(re.sub(r"\b(factory|plant|works|operations?|site|fab|campus|semiconductors?|building|laboratory|line|phase|no|formerly|at)\b", " ", plant, flags=re.I))
+        for cand in [name] + [w for w in name.split() if len(w) >= 5]:
             if cand and (code, cand) in cities:
                 return cities[(code, cand)]
         for p in reversed(parts):
-            for cand in (norm(p), tidy(p)):
-                if (code, cand) in regions:
-                    return regions[(code, cand)]
+            first = (tidy(p).split() or [""])[0]
+            if len(first) >= 5 and (code, first) in cities:
+                return cities[(code, first)]
+        for cand in [c for p in reversed(parts) for c in (norm(p), tidy(p))] + [name] + [w for w in name.split() if len(w) >= 5]:
+            if cand and (code, cand) in regions:
+                return regions[(code, cand)]
+        if not parts and (code, norm(country)) in cities:  # a city state: Singapore, Hong Kong
+            return cities[(code, norm(country))]
         return None
 
-    fabs, lost = [], []
+    fabs, lost, skipped = [], [], []
     for r in rows:
-        if len(r) < 9 or r[0].lower().startswith("company"):
+        if r[0].lower().startswith("company"):
             continue
         company, plant, where, cost, started, wafer, node, cap, products = (r + [""] * 9)[:9]
         parts = [p.strip() for p in re.split(r",|\(|\)|;|/", where) if p.strip()]
-        if not parts:
+        if len(r) < 9 or not parts:
+            skipped.append(" | ".join(r)[:160])
             continue
         at = next((i for i in [0, len(parts) - 1] + list(range(1, len(parts) - 1)) if i < len(parts) and norm(COUNTRY_FIX.get(parts[i].lower(), parts[i])) in countries), None)
         cname = COUNTRY_FIX.get(parts[at].lower(), parts[at]) if at is not None else parts[0]
         code = countries.get(norm(cname))
-        hit = place(code[0], parts[:at] + parts[at + 1:], plant) if code else None
+        hit = place(code[0], parts[:at] + parts[at + 1:], plant, cname) if code else None
         if not hit:
             lost.append(f"{company} | {plant} | {where}")
             continue
@@ -741,6 +762,8 @@ def fetch_fabs(out):
     print(f"fabs: {len(rows)} rows in the list, {len(fabs)} placed, {len(lost)} not placed")
     for x in lost:
         print("   not placed:", x[:160])
+    for x in skipped:
+        print("   not read:", x)
     if len(fabs) >= 100:
         write(out, [dict(k="info", asof=TODAY, placed=len(fabs), not_placed=len(lost), note="node is the smallest feature size listed, in nanometres; cap is wafers a month; wafer is the size in millimetres")] + fabs)
     else:
