@@ -1,4 +1,4 @@
-/* Hire/Fire index. Night-drive look shared with wownicko123.github.io:
+/* Chip supply chain. Night-drive look shared with wownicko123.github.io:
    one dark theme, gold for things you can act on, blue for the data. */
 @font-face{font-family:Michroma;src:url(../fonts/michroma.woff2) format("woff2");font-display:swap}
 @font-face{font-family:"Instrument Sans";src:url(../fonts/sans.woff2) format("woff2");font-weight:400 700;font-display:swap}
@@ -123,3 +123,22 @@ nav{gap:13px}nav a{font-size:14px}.top .wrap{gap:14px}.home{padding-right:12px}
 .sub{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
 .msg{border-left:2px solid var(--lamp);background:rgba(125,146,255,.07);padding:10px 14px;color:var(--ice)!important;font-size:15px!important;max-width:none!important}
 .msg::before{content:"Key message";display:block;font:600 11px/1.6 var(--body);letter-spacing:.08em;text-transform:uppercase;color:var(--lamp)}
+/* scorecard */
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:1px;background:var(--line);border:1px solid var(--line)}
+.tile{background:var(--asphalt);padding:14px 16px 12px;display:grid;gap:6px;align-content:start;border-top:2px solid var(--tone)}
+.tile .q{font-size:13px;color:var(--haze)}
+.tile .v{font:400 17px/1.25 var(--display);color:var(--tone)}
+.tile .n{font-size:14px;color:var(--ice);line-height:1.45}.tile .n b{color:var(--tone);font-weight:600}
+.tile .w{font-size:12px;color:var(--haze);line-height:1.4}
+.tile .meter{height:4px;margin:4px 0 2px;background:linear-gradient(90deg,#27305a,#7d92ff)}.tile .meter i{top:-4px;height:12px;width:2px;transition:none}
+/* flow map: the two renderers share one stage, with the space-time cube inset */
+.stage{position:relative;height:640px;border:1px solid var(--line);background:#02030a;overflow:hidden}
+.stage.fit{max-height:var(--room)}
+.stage .map{position:absolute;inset:0}
+.inset{position:absolute;left:10px;top:10px;width:240px;background:rgba(4,5,11,.66);border:1px solid var(--line);backdrop-filter:blur(3px)}
+.inset .cap{display:flex;gap:8px;align-items:flex-start;justify-content:space-between;font-size:11px;line-height:1.35;color:var(--haze);padding:6px 8px 4px}
+.inset .cap button{font:inherit;color:var(--ice);background:none;border:1px solid var(--line);padding:1px 7px;cursor:pointer;flex:none}
+.inset .plot{height:170px}
+.inset.shut{width:auto}.inset.shut .plot,.inset.shut .cap span{display:none}
+.step{margin:2px 0 10px;color:var(--gold);font-size:14px}
+@media (max-width:820px){.stage{height:auto;max-height:none!important;border:0;background:none;overflow:visible}.stage .map{position:relative;inset:auto;height:440px;border:1px solid var(--line);background:#02030a}.inset{position:static;width:auto;margin-top:10px}.inset .plot{height:280px}}

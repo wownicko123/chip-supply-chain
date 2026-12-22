@@ -3,10 +3,171 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Chip supply chain</title>
-<link rel="stylesheet" href="css/site.css">
+<title>Chip supply chain: inventory, sales, trade and freight through time</title>
+<meta name="description" content="The semiconductor supply chain from public data: who is selling, where stock is building, where chips travel, and what it means for prices.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2304050b'/%3E%3Crect x='9' y='9' width='14' height='14' fill='none' stroke='%23d9b25f' stroke-width='2'/%3E%3Cpath d='M12 5v4M16 5v4M20 5v4M12 23v4M16 23v4M20 23v4M5 12h4M5 16h4M5 20h4M23 12h4M23 16h4M23 20h4' stroke='%237d92ff' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/site.css?v=20261222-2">
 </head>
 <body>
-<main><div class="wrap" style="padding:80px 20px"><h1>Chip supply chain</h1><p class="lede">This page is being built. Check back shortly.</p></div></main>
+<canvas id="sky" aria-hidden="true"></canvas><div class="shade" aria-hidden="true"></div>
+
+<header class="top"><div class="wrap">
+  <a class="home" href="https://wownicko123.github.io/#projects" title="Back to Nick Gardner's projects"><span aria-hidden="true">←</span><b>Projects</b></a>
+  <a class="brand" href="#top"><svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true"><rect x="8" y="8" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M11 4v4M14 4v4M17 4v4M11 20v4M14 20v4M17 20v4M4 11h4M4 14h4M4 17h4M20 11h4M20 14h4M20 17h4" stroke="currentColor" stroke-width="1.4" fill="none"/></svg>Chip supply chain</a>
+  <nav aria-label="Sections"><a href="#score">Scorecard</a><a href="#flows">Flows</a><a href="#chain">Chain</a><a href="#tsmc">TSMC</a><a href="#speeds">Two speeds</a><a href="#memory">Memory</a><a href="#movement">Freight</a><a href="#prices">Prices</a><a href="#regions">Regions</a><a href="#sources">Sources</a></nav>
+</div></header>
+
+<main id="top"><div class="wrap">
+<section class="head">
+  <h1>Chip supply chain</h1>
+  <p class="lede" id="lede">Who is selling, where stock is building, where chips travel and what it does to prices, from public data and played through time.</p>
+</section>
+
+<div class="bar" id="filters">
+  <div class="player">
+    <button class="mini" id="play" aria-pressed="false">Play through time</button>
+    <div class="seg" role="group" aria-label="Speed" data-k="speed"><button data-v="0.5">Slow</button><button data-v="1">Normal</button><button data-v="2.5">Fast</button></div>
+    <input type="range" id="scrub" aria-label="Year">
+    <output id="playyear" for="scrub"></output>
+    <button class="mini" id="reset">Latest</button>
+  </div>
+</div>
+
+<div class="stack">
+
+<section class="panel" id="score">
+  <h2 id="scoretitle">Scorecard</h2>
+  <p>Ten questions about the chain, answered from the figures for the month in view. Each answer is measured against that measure's own past, and each tile says what it is reading. Press play and the answers change as the cycle turns.</p>
+  <div class="tiles" id="tiles" aria-live="off"></div>
+  <p class="note">These are rules of thumb, set out under each tile, not forecasts. Company figures arrive up to three months after the quarter ends, so the newest quarter can be missing a few companies.</p>
+</section>
+
+<h2 class="section">Where chips travel</h2>
+
+<section class="panel" id="flows">
+  <h2 id="flowtitle">Trade between countries</h2>
+  <p>Follow the chain a step at a time: polysilicon, the wafers cut from it, the machines that build chips on them, and the finished chips. Each lane is a year's exports from one country to another, as the exporter reported them. Brighter, thicker lanes carry more, and the movement runs from exporter to importer. The yellow lights are chip plants, taller and brighter where more wafers are made. The year follows the player.</p>
+  <div class="row">
+    <div class="seg" role="group" aria-label="Goods" data-k="good"></div>
+    <div class="seg" role="group" aria-label="View" data-k="flowView"><button data-v="globe">Globe at night</button><button data-v="lanes">Shipping lanes</button></div>
+    <div class="seg" role="group" aria-label="Look at" data-k="look"><button data-v="asia">East Asia</button><button data-v="wide">Whole map</button></div>
+    <div class="seg" role="group" aria-label="Chip plants" data-k="plants"><button data-v="on">Show chip plants</button><button data-v="off">Hide</button></div>
+  </div>
+  <p class="step" id="flowstep"></p>
+  <div class="stage fit" id="gFlow">
+    <div class="map" id="gGlobe"></div>
+    <div class="map" id="gLanes" hidden></div>
+    <div class="inset" id="inset"><div class="cap"><span>Exports through time. Each bubble is one country in one year.</span><button type="button" id="insetx" aria-expanded="true" aria-controls="pFlowCube">Hide</button></div><div class="plot" id="pFlowCube"></div></div>
+  </div>
+  <p class="note" id="flownote"></p>
+  <div class="two">
+    <div><h3 id="toptitle">Largest flows</h3><div class="plot" id="pFlowTop" style="height:420px"></div></div>
+    <div><h3>Who exports most</h3><div class="plot" id="pExport" style="height:420px"></div></div>
+  </div>
+</section>
+
+<section class="panel" id="plants">
+  <h2>Chip plants</h2>
+  <p>Plants on the public list by country and by the size of wafer they work on. The largest, 300 mm, is the size used for the most advanced chips. The map above adds each plant in the year it started production.</p>
+  <div class="plot" id="pPlants" style="height:420px"></div>
+</section>
+
+<h2 class="section">Along the chain</h2>
+
+<section class="panel" id="chain">
+  <h2>Sell-in, sell-through and stock, tier by tier</h2>
+  <p>Sales and stock reported each quarter by US-listed companies at each tier. Chipmakers' sales are the sell-in. Distributors', contract manufacturers' and device makers' sales stand in for sell-through, which no one publishes directly. When sell-in runs ahead of sell-through, stock is building somewhere downstream.</p>
+  <div class="row"><div class="seg" role="group" aria-label="Show" data-k="chain"><button data-v="growth">Sales growth</button><button data-v="days">Days of stock</button><button data-v="level">Sales level, 2019 = 100</button></div></div>
+  <div class="plot" id="pChain" style="height:440px"></div>
+  <p class="note" id="chainnote"></p>
+  <h3>Taiwan's chain, month by month</h3>
+  <p>Taiwan-listed companies report sales every month, which shows turns sooner than quarterly filings. Each line adds up the companies at one link of the chain. Their quarterly accounts add how many days of stock each link is holding.</p>
+  <div class="row"><div class="seg" role="group" aria-label="Show" data-k="tw"><button data-v="growth">Sales growth</button><button data-v="index">Sales level, 2019 = 100</button><button data-v="days">Days of stock</button></div></div>
+  <div class="plot" id="pTw" style="height:440px"></div>
+  <h3 id="cotitle">One company</h3>
+  <div class="row"><label class="lab">Company<select id="co"></select></label></div>
+  <div class="plot" id="pCo" style="height:400px"></div>
+</section>
+
+<section class="panel" id="tsmc">
+  <h2>TSMC</h2>
+  <p>TSMC makes most of the world's leading-edge chips and reports its sales every month, so it is the earliest hard reading on demand for them.</p>
+  <div class="plot" id="pTsmc" style="height:420px"></div>
+  <div class="two">
+    <div><h3>TSMC against its customers' chain, 2019 = 100</h3><div class="plot" id="pTsmcVs" style="height:360px"></div></div>
+    <div><h3>Margin, stock and spending on plants, by quarter</h3><div class="plot" id="pTsmcQ" style="height:360px"></div></div>
+  </div>
+  <p class="note">Monthly sales are in New Taiwan dollars as TSMC reports them to the Taiwan Stock Exchange; the quarterly figures are from its published accounts. Its split by chip generation, end market and region is only in its investor reports, which its website does not let automated readers fetch, so that split is not shown.</p>
+</section>
+
+<section class="panel" id="speeds">
+  <h2>Two speeds</h2>
+  <p>A K-shaped market is one where part of it climbs while the rest falls. Here the chain is split into companies selling mainly into AI and data centres, and companies selling mainly into cars, factories, phones and PCs.</p>
+  <div class="plot" id="pK" style="height:420px"></div>
+  <div class="two">
+    <div><h3>Days of stock, by group</h3><div class="plot" id="pKdays" style="height:340px"></div></div>
+    <div><h3>Taiwan's monthly sales, by group</h3><div class="plot" id="pKtw" style="height:340px"></div></div>
+  </div>
+  <p class="note" id="knote"></p>
+</section>
+
+<section class="panel" id="memory">
+  <h2>Memory</h2>
+  <p>Memory chips are the most cyclical part of the chain. Sales here mix price and volume, so a surge usually means prices are rising because supply is short, and a slump means a glut. The two main types are DRAM, the working memory in servers, PCs and phones, and flash, which stores data.</p>
+  <div class="plot" id="pMem" style="height:420px"></div>
+  <div class="two">
+    <div><h3>Share of sales kept after production costs, by maker</h3><div class="plot" id="pMemMargin" style="height:380px"></div></div>
+    <div><h3>Days of stock, by maker</h3><div class="plot" id="pMemDays" style="height:380px"></div></div>
+  </div>
+  <p class="note">Public figures do not give memory prices by type, so the type comes from what each company mainly makes: Nanya and Winbond for DRAM, Macronix, Phison and Sandisk for flash, Micron for both, and Western Digital and Seagate for hard drives, the other way to store data. Western Digital also made flash until it split from Sandisk in 2025. Samsung and SK hynix, the two largest memory makers, do not publish accounts in a form this page can read.</p>
+</section>
+
+<h2 class="section">Around the chain</h2>
+
+<section class="panel" id="movement">
+  <h2>Freight: rail, road, air and sea</h2>
+  <p>How much freight is moving in the United States and what it costs to move. Chips themselves mostly travel by air because they are small and valuable. The machines that make them, and the phones, cars and servers they go into, travel by sea, rail and road.</p>
+  <div class="row"><div class="seg" role="group" aria-label="Show" data-k="move"><button data-v="index">Volume, 2019 = 100</button><button data-v="yoy">Growth on a year earlier</button></div></div>
+  <div class="plot" id="pMove" style="height:420px"></div>
+  <h3>What it costs to move, and how strained supply lines are</h3>
+  <div class="plot" id="pCost" style="height:380px"></div>
+</section>
+
+<section class="panel" id="prices">
+  <h2>Prices: from the factory gate to the shop</h2>
+  <p>Change on a year earlier in the price of chips leaving US factories and arriving from abroad, beside the shop prices of the things chips go into, and prices in general.</p>
+  <div class="plot" id="pPrice" style="height:440px"></div>
+  <h3>Orders, shipments and stock of computers and electronics</h3>
+  <div class="plot" id="pOrders" style="height:360px"></div>
+</section>
+
+<section class="panel" id="regions">
+  <h2>Chip sales by region</h2>
+  <p>Monthly chip sales by the region the chips are billed to, from the industry's own count. Asia Pacific includes China and Taiwan.</p>
+  <div class="row"><div class="seg" role="group" aria-label="Show" data-k="region"><button data-v="level">$bn a month</button><button data-v="share">Share of the world</button><button data-v="yoy">Growth on a year earlier</button></div></div>
+  <div class="plot" id="pRegion" style="height:420px"></div>
+</section>
+
+<section class="panel" id="sources">
+  <h2>What this covers, and what it misses</h2>
+  <ul class="plain">
+    <li>Everything here is public. Nothing comes from paid channel-data services, so true sell-through, lead times and contract prices are not shown. Distributors' and device makers' reported sales stand in for sell-through.</li>
+    <li>Company figures are for whole companies worldwide. A device maker's sales include far more than the chips inside. Quarters are placed in the calendar quarter they mostly fall in.</li>
+    <li>Samsung, SK hynix and other companies that do not file with the US regulator or the Taiwan exchanges are missing from the company charts. They are present in the trade and regional sales figures.</li>
+    <li>Trade flows are yearly and are the exporter's own count, in four customs groups: polysilicon, silicon wafers, chip-making equipment and chips. No public source tracks individual shipments, so the lanes on the map join the exporting and importing country and are not the routes ships and planes took. Chips often pass through Hong Kong and Singapore on the way to somewhere else, so those two look larger than their own use. A country that has not yet reported a year is estimated from what its partners report, and marked.</li>
+    <li>Freight, orders and price series are for the United States. Rail, road and sea figures cover all goods, not chips alone.</li>
+    <li>The chip plant list is a volunteer-kept public list. It is incomplete, and plants are placed at their city, not their exact site.</li>
+    <li>The scorecard's answers are rules of thumb. They describe what the figures show and do not prove cause.</li>
+  </ul>
+  <p id="credits">Company filings: SEC EDGAR. Taiwan monthly sales and quarterly accounts: Taiwan Stock Exchange and Taipei Exchange disclosures, read through <a href="https://finmindtrade.com/" target="_blank" rel="noopener">FinMind</a>. Production, capacity, orders, prices and freight: <a href="https://fred.stlouisfed.org/" target="_blank" rel="noopener">FRED</a>, Federal Reserve Bank of St. Louis, with the Federal Reserve Board, US Census Bureau, Bureau of Labor Statistics, Bureau of Transportation Statistics, Cass Information Systems and the Federal Reserve Bank of Philadelphia. Chip sales by region: <a href="https://www.wsts.org/67/Historical-Billings-Report" target="_blank" rel="noopener">World Semiconductor Trade Statistics</a>. Supply chain pressure: Federal Reserve Bank of New York. Trade flows: <a href="https://comtradeplus.un.org/" target="_blank" rel="noopener">UN Comtrade</a>. Chip plants: <a href="https://en.wikipedia.org/wiki/List_of_semiconductor_fabrication_plants" target="_blank" rel="noopener">Wikipedia's list of semiconductor fabrication plants</a> (CC BY-SA), placed with <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY). Night-time Earth image: NASA Earth Observatory. Charts: Plotly.js. Globe: globe.gl.</p>
+</section>
+
+</div></div></main>
+<footer><div class="wrap"><span id="foot">Chip supply chain.</span> <a href="https://wownicko123.github.io/#projects">More projects by Nick Gardner</a></div></footer>
+
+<script src="plotly.min.js"></script>
+<script src="js/lanes.js?v=20261222-2"></script>
+<script src="js/background.js?v=20261222-2"></script>
+<script src="js/app.js?v=20261222-2"></script>
 </body>
 </html>
