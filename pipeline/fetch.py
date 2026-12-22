@@ -187,7 +187,7 @@ def fetch_companies(out):
             first = (int(SINCE[tk][:4]) - Q0) * 4 + int(SINCE[tk][5]) - 1
             rev, cogs, inv = ({q: v for q, v in d.items() if q >= first} for d in (rev, cogs, inv))
         qs = [q for q in rev if q >= 0]
-        if len(qs) < 8:
+        if len(qs) < 5:
             return None, f"{name} ({tk}): too few quarterly figures ({len(qs)})"
         n = max(qs) + 1
         col = lambda d: [None if d.get(q) is None else round(d[q] / 1e6) for q in range(n)]  # noqa: E731
@@ -585,6 +585,9 @@ def fetch_flows(out):
                 o = PLACES[code]
                 base = max((y for y in years if y < year and any(r["o"] == o and not r.get("e") for r in have[(cmd, y)])), default=None)
                 if o in reported or base is None or year - base > 3:
+                    continue
+                share = lambda c: sum(r["v"] for r in have[(cmd, base)] if r["d"] == "WLD" and not r.get("e") and (c is None or r["o"] == c))  # noqa: E731
+                if share(o) < 0.01 * share(None):  # too small an exporter of this to be worth two rationed requests
                     continue
                 try:
                     a, b = seen(cmd, base, code), seen(cmd, year, code)
