@@ -234,7 +234,10 @@ function scorecard(i) {
       `${list(fr.map(x => `${x[0]} ${upBy(x[1])}`)).replace(/^r/, 'R')} on a year earlier.`, `Three months to ${m(Math.max(...fr.map(x => x[2])))}. United States, all goods. Chips mostly fly.`, Math.max(0, Math.min(100, 50 + g * 5)));
   } else none('Is freight moving?');
 
-  $('tiles').innerHTML = out.join('');
+  const box = $('tiles'); box.innerHTML = out.join('');
+  /* Answers vary in length; keep the tallest height seen so the page below does not jump about while playing. */
+  if (box._w !== box.clientWidth) { box._w = box.clientWidth; box._h = 0; box.style.minHeight = ''; }
+  const h = box.offsetHeight; if (h > box._h) { box._h = h; box.style.minHeight = h + 'px'; }
   $('scoretitle').textContent = cutAt() == null ? 'Scorecard: where the chain stands now' : 'Scorecard: ' + monthName(i);
 }
 
