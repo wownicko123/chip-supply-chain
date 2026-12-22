@@ -1,98 +1,156 @@
-"""Which public sources can a GitHub runner read? Prints a status and a sample for each."""
-import json, os, sys, urllib.request, urllib.parse
+"""Second look: trade flows, freight, prices, TSMC pages, regional chip sales."""
+import io, json, os, re, sys, time, urllib.request, urllib.parse, zipfile
 from concurrent.futures import ThreadPoolExecutor
 
-SEC = {"User-Agent": os.environ.get("SEC_CONTACT", "").strip() or "probe"}
 CURL = {"User-Agent": "curl/8.5.0", "Accept": "*/*"}
 BROWSER = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36", "Accept": "*/*"}
 ME = {"User-Agent": "chip-supply-chain (github.com/wownicko123/chip-supply-chain)"}
 
-T = [
-    ("sec tickers", "https://www.sec.gov/files/company_tickers.json", SEC),
-    ("sec TSM facts", "https://data.sec.gov/api/xbrl/companyfacts/CIK0001046179.json", SEC),
-    ("sec NVDA facts", "https://data.sec.gov/api/xbrl/companyfacts/CIK0001045810.json", SEC),
-    ("sec ARW facts", "https://data.sec.gov/api/xbrl/companyfacts/CIK0000007536.json", SEC),
-    ("sec TSM filings", "https://data.sec.gov/submissions/CIK0001046179.json", SEC),
-    ("finmind 2330", "https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockMonthRevenue&data_id=2330&start_date=2000-01-01", ME),
-    ("twse openapi", "https://openapi.twse.com.tw/v1/opendata/t187ap05_L", CURL),
-    ("tpex openapi", "https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap05_O", CURL),
-    ("mops static", "https://mopsov.twse.com.tw/nas/t21/sii/t21sc03_114_10_0.html", BROWSER),
-    ("mops static old", "https://mops.twse.com.tw/nas/t21/sii/t21sc03_114_10_0.html", BROWSER),
-    ("tsmc ir", "https://investor.tsmc.com/english/monthly-revenue/2026", BROWSER),
-    ("comtrade preview", "https://comtradeapi.un.org/public/v1/preview/C/A/HS?reporterCode=410&period=2023&cmdCode=8542&flowCode=X", ME),
-    ("comtrade preview all partners", "https://comtradeapi.un.org/public/v1/preview/C/A/HS?reporterCode=410&period=2022&cmdCode=8542&flowCode=X&partner2Code=0&customsCode=C00&motCode=0", ME),
-    ("census imports", "https://api.census.gov/data/timeseries/intltrade/imports/hs?get=CTY_CODE,CTY_NAME,GEN_VAL_MO&COMM_LVL=HS4&I_COMMODITY=8542&time=2026-06", ME),
-    ("census exports", "https://api.census.gov/data/timeseries/intltrade/exports/hs?get=CTY_CODE,CTY_NAME,ALL_VAL_MO&COMM_LVL=HS4&E_COMMODITY=8542&time=2026-06", ME),
-    ("census imports range", "https://api.census.gov/data/timeseries/intltrade/imports/hs?get=CTY_CODE,CTY_NAME,GEN_VAL_MO&COMM_LVL=HS4&I_COMMODITY=8486&time=from+2025-01", ME),
-    ("wsts page", "https://www.wsts.org/67/Historical-Billings-Report", BROWSER),
-    ("wikipedia fabs", "https://en.wikipedia.org/w/api.php?action=parse&page=List_of_semiconductor_fabrication_plants&prop=wikitext&format=json&formatversion=2", ME),
-    ("geonames", "https://download.geonames.org/export/dump/cities15000.zip", ME),
-    ("wikidata", "https://query.wikidata.org/sparql?format=json&query=" + urllib.parse.quote("SELECT ?f ?fLabel ?coord WHERE { ?f wdt:P31/wdt:P279* wd:Q1378975; wdt:P625 ?coord. SERVICE wikibase:label { bd:serviceParam wikibase:language 'en'. } } LIMIT 5"), ME),
-    ("fred IPG3344S", "https://fred.stlouisfed.org/graph/fredgraph.csv?id=IPG3344S", CURL),
-    ("fred CAPUTLG3344S", "https://fred.stlouisfed.org/graph/fredgraph.csv?id=CAPUTLG3344S", CURL),
-    ("fred PCU334413334413", "https://fred.stlouisfed.org/graph/fredgraph.csv?id=PCU334413334413", CURL),
-    ("fred A34SNO", "https://fred.stlouisfed.org/graph/fredgraph.csv?id=A34SNO", CURL),
-    ("fred A34STI", "https://fred.stlouisfed.org/graph/fredgraph.csv?id=A34STI", CURL),
-    ("fred A34SVS", "https://fred.stlouisfed.org/graph/fredgraph.csv?id=A34SVS", CURL),
-    ("fred TWNEXP?", "https://fred.stlouisfed.org/graph/fredgraph.csv?id=XTEXVA01TWM667S", CURL),
-    ("sia", "https://www.semiconductors.org/category/press-releases/", BROWSER),
+
+def get(url, headers, timeout=60):
+    try:
+        r = urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout)
+        return r.status, r.read()
+    except Exception as e:  # noqa: BLE001
+        return type(e).__name__ + " " + str(e)[:100], b""
+
+
+print("##### FRED")
+IDS = ["RAILFRTCARLOADSD11", "RAILFRTINTERMODALD11", "TRUCKD11", "FRGSHPUSM649NCIS", "FRGEXPUSM649NCIS", "TSIFRGHT", "AIRRTMFMD11", "PCU483111483111", "PCU484121484121", "PCU481112481112",
+       "PCU33443344", "WPU1178", "CUSR0000SEEE01", "CUSR0000SETA01", "CUSR0000SETA02", "CPIAUCSL", "PPIACO", "IR21320", "IQ21320", "CAPG3344S", "RSEAS", "TOTALSA", "DTCDFSA066MSFRBPHI",
+       "IPG3344S", "PCU334413334413", "A34SNO", "A34STI", "A34SVS", "U34SNO", "AMTMUO", "IPB51222S", "PCU3344133344131", "PCU3344133344135", "WPU117841", "COMPUTSA", "IR", "IP7106", "CUSR0000SEEE", "DSPIC96", "PCEDG", "UMCSENT", "LES1252881600Q", "GSCPI"]
+
+
+def fred(i):
+    s, b = get(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={i}", CURL, 40)
+    rows = b.decode("utf-8", "replace").strip().split("\n") if b else []
+    return i, s, (rows[1].split(",")[0] if len(rows) > 2 else ""), (rows[-1] if rows else "")
+
+
+with ThreadPoolExecutor(6) as ex:
+    for i, s, first, last in ex.map(fred, IDS):
+        print(f"   {i}: {s} first {first} last {last}")
+
+print("##### NY Fed supply chain pressure")
+for u in ("https://www.newyorkfed.org/medialibrary/research/interactives/gscpi/downloads/gscpi_data.xlsx", "https://www.newyorkfed.org/medialibrary/research/interactives/gscpi/downloads/gscpi_data.xls"):
+    s, b = get(u, BROWSER)
+    print("  ", u.split("/")[-1], s, len(b))
+    if b:
+        try:
+            import openpyxl
+            wb = openpyxl.load_workbook(io.BytesIO(b), read_only=True, data_only=True)
+            print("   sheets", wb.sheetnames)
+            for name in wb.sheetnames[:3]:
+                rows = list(wb[name].iter_rows(values_only=True))
+                print("   ", name, len(rows), [r[:4] for r in rows[:7]], [r[:4] for r in rows[-3:]])
+        except Exception as e:  # noqa: BLE001
+            print("   parse", type(e).__name__, e)
+
+print("##### WSTS")
+s, b = get("https://www.wsts.org/67/Historical-Billings-Report", BROWSER)
+links = re.findall(r'href="([^"]+\.xlsx?)"', b.decode("utf-8", "replace"))
+print("  ", s, links)
+if links:
+    s, b = get(links[0], BROWSER)
+    print("   file", s, len(b))
+    try:
+        import openpyxl
+        wb = openpyxl.load_workbook(io.BytesIO(b), read_only=True, data_only=True)
+        print("   sheets", wb.sheetnames)
+        for name in wb.sheetnames[:4]:
+            rows = list(wb[name].iter_rows(values_only=True))
+            print("   sheet", name, len(rows))
+            for r in rows[:14]:
+                print("     ", [x for x in r[:16]])
+            for r in rows[-8:]:
+                print("     ..", [x for x in r[:16]])
+    except Exception as e:  # noqa: BLE001
+        print("   parse", type(e).__name__, e)
+
+print("##### TSMC investor pages")
+s, b = get("https://investor.tsmc.com/english/monthly-revenue/2026", BROWSER)
+t = b.decode("utf-8", "replace")
+for m in re.findall(r"<table.*?</table>", t, flags=re.S)[:2]:
+    print("   table:", re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "|", m))[:900])
+for u in ("https://investor.tsmc.com/english/quarterly-results/2026/q3", "https://investor.tsmc.com/english/quarterly-results"):
+    s, b = get(u, BROWSER)
+    t = b.decode("utf-8", "replace")
+    print("  ", u, s, len(b), sorted(set(re.findall(r'href="([^"]+\.pdf)"', t)))[:12])
+pdfs = sorted(set(re.findall(r'href="([^"]+\.pdf)"', t)))
+mr = [p for p in pdfs if "anagement" in p or "MR" in p or "eport" in p]
+print("   management report candidates", mr[:5])
+if mr:
+    u = mr[0] if mr[0].startswith("http") else "https://investor.tsmc.com" + mr[0]
+    s, b = get(u, BROWSER)
+    print("   pdf", u, s, len(b))
+    try:
+        from pypdf import PdfReader
+        r = PdfReader(io.BytesIO(b))
+        print("   pages", len(r.pages))
+        for pg in r.pages[:4]:
+            print("   PAGE:", re.sub(r"[ \t]+", " ", pg.extract_text())[:2500].replace("\n", " / "))
+    except Exception as e:  # noqa: BLE001
+        print("   pdf parse", type(e).__name__, e)
+
+print("##### FinMind several companies")
+for sid in ("2303", "3711", "2454", "3702", "2317", "2382", "6669", "5347", "2408"):
+    s, b = get(f"https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockMonthRevenue&data_id={sid}&start_date=2000-01-01", ME)
+    try:
+        d = json.loads(b); rows = d.get("data", [])
+        print("  ", sid, s, d.get("msg"), len(rows), rows[0]["date"] if rows else "", rows[-1]["date"] if rows else "", rows[-1]["revenue"] if rows else "")
+    except Exception as e:  # noqa: BLE001
+        print("  ", sid, s, type(e).__name__, b[:120])
+    time.sleep(1)
+
+print("##### Wikipedia fab rows")
+s, b = get("https://en.wikipedia.org/w/api.php?action=parse&page=List_of_semiconductor_fabrication_plants&prop=wikitext&format=json&formatversion=2", ME)
+w = json.loads(b)["parse"]["wikitext"]
+i = w.find('id="opensemifabs"')
+rows = w[i:w.find("\n|}", i)].split("\n|-")
+print("   open fab rows", len(rows))
+for r in rows[1:4] + rows[200:203] + rows[-2:]:
+    print("   ROW:", r.replace("\n", " ⏎ ")[:420])
+
+print("##### BTS open data")
+s, b = get("https://data.bts.gov/api/catalog/v1?q=transborder%20freight&limit=6", ME)
+try:
+    for r in json.loads(b).get("results", []):
+        print("  ", r["resource"]["id"], r["resource"]["name"], r["resource"].get("updatedAt"))
+except Exception as e:  # noqa: BLE001
+    print("  ", s, type(e).__name__, b[:200])
+s, b = get("https://data.bts.gov/api/catalog/v1?q=port%20container%20TEU&limit=6", ME)
+try:
+    for r in json.loads(b).get("results", []):
+        print("  ", r["resource"]["id"], r["resource"]["name"], r["resource"].get("updatedAt"))
+except Exception as e:  # noqa: BLE001
+    print("  ", s, type(e).__name__, b[:200])
+
+print("##### OpenSky from a runner")
+s, b = get("https://opensky-network.org/api/states/all?lamin=21&lomin=118&lamax=27&lomax=124", ME, 30)
+print("  ", s, len(b), b[:200])
+
+print("##### Comtrade preview (slowly)")
+BASE = "https://comtradeapi.un.org/public/v1/preview/C/"
+Q = [
+    ("many importers, chips 2023", "A/HS?reporterCode=156,344,702,410,392,458,842,704,276,484,608,764,699,528,372&partnerCode=0,490,156,410,392,458,702,842,276,608,704,764,344,372,528,376,250,380,826,484,188&period=2023&cmdCode=8542&flowCode=M"),
+    ("US monthly imports of chips by way of travel", "M/HS?reporterCode=842&period=202606&cmdCode=8542&flowCode=M&partnerCode=0,490,410,458,156&motCode=0,1000,2000,2100,3000,3100,3200"),
+    ("US monthly memory chips", "M/HS?reporterCode=842&period=202605,202606&cmdCode=854232,854231,854239,854233&flowCode=M&partnerCode=0,490,410,458,156,702"),
+    ("latest US month available", "M/HS?reporterCode=842&period=202609,202610,202611&cmdCode=8542&flowCode=M&partnerCode=0"),
+    ("Taiwan as reporter", "A/HS?reporterCode=490&period=2023&cmdCode=8542&flowCode=X&partnerCode=0,156,344,842"),
+    ("equipment exporters 2023", "A/HS?reporterCode=392,842,528,410,702,276&partnerCode=0,490,156,410,842,392,702&period=2023&cmdCode=8486&flowCode=X"),
+    ("three years at once", "A/HS?reporterCode=156,410&partnerCode=0,490,410,392&period=2021,2022,2023&cmdCode=8542&flowCode=M"),
 ]
-
-
-def one(t):
-    name, url, headers = t
+for name, q in Q:
+    s, b = get(BASE + q, ME)
     try:
-        r = urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=45)
-        body = r.read()
-        return name, r.status, len(body), body
+        d = json.loads(b); rows = d.get("data", [])
+        print(f"   {name}: {s}, {len(rows)} rows")
+        for r in rows[:6]:
+            print("     ", {k: r.get(k) for k in ("period", "reporterISO", "partnerISO", "cmdCode", "flowCode", "motCode", "motDesc", "primaryValue", "netWgt", "qty", "qtyUnitAbbr")})
+        if "way of travel" in name:
+            print("      modes seen", sorted({(r.get("motCode"), r.get("motDesc")) for r in rows}))
+        if "many importers" in name:
+            print("      reporters", sorted({r["reporterISO"] for r in rows}), "partners", sorted({r["partnerISO"] for r in rows}))
     except Exception as e:  # noqa: BLE001
-        return name, type(e).__name__ + " " + str(e)[:120], 0, b""
-
-
-with ThreadPoolExecutor(8) as ex:
-    got = list(ex.map(one, T))
-for name, status, n, body in got:
-    print(f"== {name}: {status}, {n:,} bytes")
-    if not n:
-        continue
-    text = body[:400].decode("utf-8", "replace").replace("\n", " ")
-    try:
-        if name.startswith("sec ") and "facts" in name:
-            f = json.loads(body)["facts"]
-            print("   taxonomies", {k: len(v) for k, v in f.items()})
-            for tax, tags in (("us-gaap", ["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "InventoryNet", "CostOfRevenue", "CostOfGoodsAndServicesSold"]), ("ifrs-full", ["Revenue", "Inventories", "CostOfSales", "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities"])):
-                for tag in tags:
-                    u = f.get(tax, {}).get(tag, {}).get("units", {})
-                    for unit, rows in u.items():
-                        forms = sorted({r.get("form") for r in rows})
-                        print(f"   {tax}:{tag} [{unit}] {len(rows)} rows, forms {forms}, last {rows[-1].get('end')} {rows[-1].get('val')} fp={rows[-1].get('fp')}")
-        elif name == "sec TSM filings":
-            r = json.loads(body)["filings"]["recent"]
-            six = [(d, p) for f, d, p in zip(r["form"], r["filingDate"], r["primaryDocument"]) if f == "6-K"][:8]
-            print("   recent 6-K", six, "| total recent", len(r["form"]))
-        elif name.startswith("finmind"):
-            d = json.loads(body); rows = d.get("data", [])
-            print("   msg", d.get("msg"), "rows", len(rows), rows[:1], rows[-1:])
-        elif "openapi" in name:
-            d = json.loads(body); print("   rows", len(d), d[0] if d else None)
-            hit = [x for x in d if any(str(v) in ("2330", "5347") for v in x.values())]
-            print("   sample company", hit[:1])
-        elif name.startswith("comtrade"):
-            d = json.loads(body); rows = d.get("data", [])
-            print("   count", d.get("count"), "rows", len(rows), "keys", list(rows[0].keys())[:40] if rows else None)
-            print("   first", {k: rows[0][k] for k in ("reporterCode", "partnerCode", "partner2Code", "cmdCode", "flowCode", "primaryValue", "netWgt", "customsCode", "motCode") if k in rows[0]} if rows else None)
-            print("   partners", sorted({r["partnerCode"] for r in rows})[:40], "p2", sorted({r.get("partner2Code") for r in rows})[:10], "mot", sorted({r.get("motCode") for r in rows})[:10], "customs", sorted({r.get("customsCode") for r in rows})[:10])
-        elif name.startswith("census"):
-            d = json.loads(body); print("   rows", len(d), d[:3], d[-1])
-        elif name.startswith("wikipedia"):
-            w = json.loads(body)["parse"]["wikitext"]; print("   chars", len(w), "| tables", w.count("{|"), "|", w[:300].replace("\n", " "))
-            i = w.find("{|"); print("   table head:", w[i:i + 700].replace("\n", " / "))
-        elif name == "wsts page":
-            import re
-            t = body.decode("utf-8", "replace"); print("   links", re.findall(r'href="([^"]+\.(?:xlsx?|csv))"', t)[:6])
-        elif name == "tsmc ir" or name.startswith("mops"):
-            t = body.decode("big5" if name.startswith("mops") else "utf-8", "replace"); print("   has 2330:", "2330" in t, "| has table:", "<table" in t, "|", t[:200].replace("\n", " "))
-        else:
-            print("   ", text[:300])
-    except Exception as e:  # noqa: BLE001
-        print("   parse error", type(e).__name__, e, "|", text[:200])
+        print(f"   {name}: {s} {type(e).__name__} {b[:160]}")
+    time.sleep(12)
