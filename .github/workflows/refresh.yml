@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["pipeline/**", ".github/workflows/refresh.yml"]
+    paths: ["pipeline/fetch.py", "pipeline/requirements.txt"]
 
 permissions:
   contents: write
@@ -29,6 +29,12 @@ jobs:
       - run: pip install -r pipeline/requirements.txt
       - name: Fetch every source
         run: python pipeline/fetch.py --out docs/data
+        env:
+          SEC_CONTACT: ${{ secrets.SEC_CONTACT }}
+      - name: Fetch the globe's data
+        run: python pipeline/fetch_eye.py --out docs/data --budget 8
+        continue-on-error: true   # these two files are extra: a fault here must not stop the rest being published
+        timeout-minutes: 15
         env:
           SEC_CONTACT: ${{ secrets.SEC_CONTACT }}
       - name: Publish if anything changed

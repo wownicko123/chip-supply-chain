@@ -1,0 +1,53 @@
+name: Refresh globe data
+
+# Runs pipeline/fetch_eye.py alone: chip imports by country (UN Comtrade), data-centre spending
+# (SEC filings) and car sales (OECD, FRED). The weekly "Refresh data" run does the same after its own
+# sources, so this one is for a change to the script or a refresh by hand.
+
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "imports or demand to refresh one file; leave empty for both"
+        required: false
+        default: ""
+  push:
+    branches: [main]
+    paths: ["pipeline/fetch_eye.py"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh   # the same group as the weekly run, which writes the same two files: one waits for the other
+  cancel-in-progress: false
+
+jobs:
+  eye:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Fetch chip imports, data-centre spending and car sales
+        run: python pipeline/fetch_eye.py --out docs/data --only "$ONLY"
+        env:
+          SEC_CONTACT: ${{ secrets.SEC_CONTACT }}
+          ONLY: ${{ inputs.only }}
+          PYTHONUNBUFFERED: "1"
+      - name: Publish if anything changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for f in docs/data/imports.json docs/data/demand.json; do
+            if [ -f "$f" ]; then git add "$f"; fi
+          done
+          if git diff --cached --quiet; then
+            echo "No changes."
+          else
+            git commit -m "Refresh globe data $(date -u +%F)"
+            git pull --rebase --autostash
+            git push
+          fi
