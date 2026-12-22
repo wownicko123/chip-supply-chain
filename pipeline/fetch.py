@@ -87,6 +87,10 @@ COMPANIES = {
     "AAPL": ("Apple", 5, ""), "DELL": ("Dell", 5, ""), "HPQ": ("HP", 5, ""), "HPE": ("Hewlett Packard Enterprise", 5, ""),
     "CSCO": ("Cisco", 5, ""), "SMCI": ("Super Micro", 5, "ai"), "ANET": ("Arista", 5, "ai"),
 }
+# A company that split in two is a different company afterwards, so its earlier quarters are left out:
+# HP became HP Inc and Hewlett Packard Enterprise (2015), Avnet sold its computing arm (2017),
+# Dell spun off VMware (2021), Western Digital spun off Sandisk (2025).
+SINCE = {"HPQ": "2015Q4", "HPE": "2015Q4", "AVT": "2017Q1", "DELL": "2021Q4", "WDC": "2025Q1"}
 SALES = ["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "SalesRevenueNet", "RevenueFromContractWithCustomerIncludingAssessedTax", "SalesRevenueGoodsNet"]
 COSTS = ["CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfGoodsSold", "CostOfGoodsAndServiceExcludingDepreciationDepletionAndAmortization"]
 STOCK = ["InventoryNet"]
@@ -107,7 +111,10 @@ def flow_quarters(gaap, tags):
     """{quarter index: value} for something counted over time (sales, costs).
 
     Companies report three single quarters and a full year, so the fourth quarter is the
-    year less the first nine months. A later filing of the same period replaces an earlier one.
+    year less the first nine months. Each period is taken as it was FIRST filed. After a company
+    sells or spins off a business it re-files earlier periods without that business, but only some
+    of them, and mixing the two versions gives nonsense (a year without the business, less nine
+    months with it). Figures as first filed are consistent with each other at every date.
     Companies change the name they file a figure under, so every name in `tags` is read; where two
     names give the same period the earlier name in the list wins.
     """
@@ -120,8 +127,8 @@ def flow_quarters(gaap, tags):
             box, key = (single, f["end"]) if 80 <= n <= 100 else (part, (f["start"], f["end"])) if 255 <= n <= 290 else (year, f["end"]) if 350 <= n <= 380 else (None, None)
             if box is None:
                 continue
-            new = (-rank, f.get("filed", ""))
-            if key not in box or new > box[key][0]:
+            new = (rank, f.get("filed", "9999"))
+            if key not in box or new < box[key][0]:
                 box[key] = (new, f["val"], f["start"])
     got = {end: v for end, (_, v, _) in single.items()}
     for end, (_, total, start) in year.items():
@@ -147,8 +154,8 @@ def stock_quarters(gaap, tags):
         for f in gaap.get(tag, {}).get("units", {}).get("USD", []):
             if not str(f.get("form", "")).startswith(("10-Q", "10-K")):
                 continue
-            if f["end"] not in seen or f.get("filed", "") > seen[f["end"]][0]:
-                seen[f["end"]] = (f.get("filed", ""), f["val"])
+            if f["end"] not in seen or f.get("filed", "9999") < seen[f["end"]][0]:  # as first filed, like sales and costs
+                seen[f["end"]] = (f.get("filed", "9999"), f["val"])
         for end, (_, v) in seen.items():
             out.setdefault(_label(end), v)
     return out
@@ -176,6 +183,9 @@ def fetch_companies(out):
         for q, gp in flow_quarters(gaap, ["GrossProfit"]).items():  # some companies file sales and gross profit but not the cost between them
             if q not in cogs and q in rev:
                 cogs[q] = rev[q] - gp
+        if tk in SINCE:
+            first = (int(SINCE[tk][:4]) - Q0) * 4 + int(SINCE[tk][5]) - 1
+            rev, cogs, inv = ({q: v for q, v in d.items() if q >= first} for d in (rev, cogs, inv))
         qs = [q for q in rev if q >= 0]
         if len(qs) < 8:
             return None, f"{name} ({tk}): too few quarterly figures ({len(qs)})"
