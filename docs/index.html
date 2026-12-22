@@ -6,7 +6,7 @@
 <title>Chip supply chain: inventory, sales, trade and freight through time</title>
 <meta name="description" content="The semiconductor supply chain from public data: who is selling, where stock is building, where chips travel, and what it means for prices.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2304050b'/%3E%3Crect x='9' y='9' width='14' height='14' fill='none' stroke='%23d9b25f' stroke-width='2'/%3E%3Cpath d='M12 5v4M16 5v4M20 5v4M12 23v4M16 23v4M20 23v4M5 12h4M5 16h4M5 20h4M23 12h4M23 16h4M23 20h4' stroke='%237d92ff' stroke-width='2'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="css/site.css?v=20261222-7">
+<link rel="stylesheet" href="css/site.css?v=20261222-8">
 </head>
 <body>
 <canvas id="sky" aria-hidden="true"></canvas><div class="shade" aria-hidden="true"></div>
@@ -14,7 +14,7 @@
 <header class="top"><div class="wrap">
   <a class="home" href="https://wownicko123.github.io/#projects" title="Back to Nick Gardner's projects"><span aria-hidden="true">←</span><b>Projects</b></a>
   <a class="brand" href="#top"><svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true"><rect x="8" y="8" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M11 4v4M14 4v4M17 4v4M11 20v4M14 20v4M17 20v4M4 11h4M4 14h4M4 17h4M20 11h4M20 14h4M20 17h4" stroke="currentColor" stroke-width="1.4" fill="none"/></svg>Chip supply chain</a>
-  <nav aria-label="Sections"><a href="#score">Scorecard</a><a href="#flows">Flows</a><a href="#stock">Stock</a><a href="#chain">Chain</a><a href="#tsmc">TSMC</a><a href="#speeds">Two speeds</a><a href="#memory">Memory</a><a href="#movement">Freight</a><a href="#prices">Prices</a><a href="#regions">Regions</a><a href="#sources">Sources</a></nav>
+  <nav aria-label="Sections"><a class="hot" href="eye.html">Live globe</a><a href="#score">Scorecard</a><a href="#flows">Flows</a><a href="#stock">Stock</a><a href="#chain">Chain</a><a href="#tsmc">TSMC</a><a href="#speeds">Two speeds</a><a href="#memory">Memory</a><a href="#movement">Freight</a><a href="#prices">Prices</a><a href="#regions">Regions</a></nav>
   <button class="sound" id="soundBtn" type="button" aria-pressed="false" title="Play background music"><span class="sound-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="sound-label" id="soundLabel">Sound off</span></button>
 </div></header>
 
@@ -22,6 +22,7 @@
 <section class="head">
   <h1>Chip supply chain</h1>
   <p class="lede" id="lede">Who is selling, where stock is building, where chips travel and what it does to prices, from public data and played through time.</p>
+  <p class="cta"><a class="mini" href="eye.html">Open the live globe</a><span>Where chip demand is rising and falling, by country and by market segment, with live earthquakes, storms and weather near chip plants.</span></p>
 </section>
 
 <div class="bar" id="filters">
@@ -181,9 +182,9 @@
 <footer><div class="wrap"><span id="foot">Chip supply chain.</span> <a href="https://wownicko123.github.io/#projects">More projects by Nick Gardner</a></div></footer>
 
 <script src="plotly.min.js"></script>
-<script src="js/lanes.js?v=20261222-7"></script>
-<script src="js/background.js?v=20261222-7"></script>
-<script src="js/app.js?v=20261222-7"></script>
-<script src="js/sound.js?v=20261222-7"></script>
+<script src="js/lanes.js?v=20261222-8"></script>
+<script src="js/background.js?v=20261222-8"></script>
+<script src="js/app.js?v=20261222-8"></script>
+<script src="js/sound.js?v=20261222-8"></script>
 </body>
 </html>

@@ -298,7 +298,7 @@ const mapOk = k => { const a = MAPS[k].api(); return !!a && (!a.supported || a.s
 let globeOff = (() => { try { const c = document.createElement('canvas'); return !c.getContext('webgl2'); } catch (e) { return true; } })();
 function loadGlobe() {
   return loadGlobe.p || (loadGlobe.p = new Promise(done => { const add = (src, next) => { const t = document.createElement('script'); t.src = src; t.onload = next; t.onerror = () => done(false); document.head.appendChild(t); };
-    add('vendor/globe.gl.min.js', () => add('js/globe.js?v=20261222-7', () => done(true))); }));
+    add('vendor/globe.gl.min.js', () => add('js/globe.js?v=20261222-8', () => done(true))); }));
 }
 function dropGlobe() { globeOff = true; if (S.flowView === 'globe') S.flowView = 'lanes'; const b = document.querySelector('[data-k=flowView] [data-v=globe]'); if (b) b.hidden = true; }
 let mapSig = '', mapLook = '';

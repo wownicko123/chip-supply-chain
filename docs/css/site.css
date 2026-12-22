@@ -143,3 +143,7 @@ nav{gap:13px}nav a{font-size:14px}.top .wrap{gap:14px}.home{padding-right:12px}
 .inset.shut{width:auto}.inset.shut .plot,.inset.shut .cap span{display:none}
 .step{margin:2px 0 10px;color:var(--gold);font-size:14px}
 @media (max-width:820px){.stage{height:auto;max-height:none!important;border:0;background:none;overflow:visible}.stage .map{position:relative;inset:auto;height:440px;border:1px solid var(--line);background:#02030a}.inset{position:static;width:auto;margin-top:10px}.inset .plot{height:280px}}
+/* the way in to the live globe */
+nav a.hot{color:var(--gold)}
+.cta{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:center;margin:18px 0 0;color:var(--haze);font-size:15px;max-width:60em}
+.cta .mini{display:inline-flex;align-items:center;text-decoration:none}

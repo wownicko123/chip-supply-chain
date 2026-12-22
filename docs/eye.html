@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Live globe: where chip demand is rising and falling, and what threatens supply</title>
+<meta name="description" content="A live globe of the chip industry from public data: chip imports by country, sales by market segment, chip plants and trade lanes through time, and earthquakes and storms near plants right now.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2304050b'/%3E%3Crect x='9' y='9' width='14' height='14' fill='none' stroke='%23d9b25f' stroke-width='2'/%3E%3Cpath d='M12 5v4M16 5v4M20 5v4M12 23v4M16 23v4M20 23v4M5 12h4M5 16h4M5 20h4M23 12h4M23 16h4M23 20h4' stroke='%237d92ff' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/site.css?v=20261222-6">
+<link rel="stylesheet" href="css/eye.css?v=20261222-6">
+</head>
+<body class="eye">
+
+<header class="top"><div class="wrap">
+  <a class="home" href="index.html" title="Back to the chip supply chain page"><span aria-hidden="true">←</span><b>Chip supply chain</b></a>
+  <h1 class="brand"><svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true"><circle cx="14" cy="14" r="9.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M4.7 14h18.6M14 4.7c-5.4 5.2-5.4 13.4 0 18.6M14 4.7c5.4 5.2 5.4 13.4 0 18.6" stroke="currentColor" stroke-width="1.4" fill="none"/></svg>Live globe</h1>
+  <div class="find" id="find" role="search">
+    <label class="vh" for="q">Find a country, company or plant city</label>
+    <input type="search" id="q" placeholder="Find a country, company or plant city" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="qlist" aria-autocomplete="list">
+    <ul id="qlist" role="listbox" aria-label="Matches" hidden></ul>
+  </div>
+  <button class="mini quiet" id="aboutBtn" type="button" aria-haspopup="dialog">What this shows</button>
+  <button class="sound" id="soundBtn" type="button" aria-pressed="false" title="Play background music"><span class="sound-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="sound-label" id="soundLabel">Sound off</span></button>
+</div></header>
+
+<main id="eye">
+  <div id="globe" tabindex="0" role="application" aria-label="Globe. Arrow keys turn it, plus and minus zoom. Every figure on it is also in the lists beside it."></div>
+  <div id="flat" hidden></div>
+  <p id="noglobe" class="note" hidden></p>
+  <p id="badge" hidden></p>
+
+  <section id="strip" aria-label="What the figures say for the month in view"></section>
+
+  <aside id="layers" class="rail" aria-label="Layers">
+    <header class="railhead"><h2>Layers</h2><button type="button" class="fold" data-fold="layers" aria-expanded="true" title="Hide the layer list">Hide</button></header>
+    <div class="railbody" id="layerbody"></div>
+  </aside>
+
+  <aside id="side" class="rail" aria-label="Readings">
+    <header class="railhead">
+      <div class="tabs" role="tablist" aria-label="Readings">
+        <button type="button" role="tab" id="tab-demand" data-tab="demand" aria-controls="pane-demand" aria-selected="true">Demand</button>
+        <button type="button" role="tab" id="tab-risk" data-tab="risk" aria-controls="pane-risk" aria-selected="false">Live risk<span id="riskcount"></span></button>
+      </div>
+      <button type="button" class="fold" data-fold="side" aria-expanded="true" title="Hide the readings">Hide</button>
+    </header>
+    <div class="railbody">
+      <div id="pane-demand" role="tabpanel" aria-labelledby="tab-demand"></div>
+      <div id="pane-risk" role="tabpanel" aria-labelledby="tab-risk" hidden></div>
+      <div id="detail" hidden aria-live="polite"></div>
+    </div>
+  </aside>
+
+  <div id="views" role="group" aria-label="Look at"></div>
+
+  <section id="time" aria-label="Month in view">
+    <button class="mini" id="play" type="button" aria-pressed="false">Play</button>
+    <div class="track">
+      <svg id="cycle" aria-hidden="true" preserveAspectRatio="none"></svg>
+      <input type="range" id="scrub" aria-label="Month in view" step="1">
+      <div id="years" aria-hidden="true"></div>
+    </div>
+    <output id="when" for="scrub"></output>
+    <button class="mini" id="latest" type="button">Now</button>
+    <p id="timenote"></p>
+  </section>
+
+  <nav id="sheet" aria-label="Panels"><button type="button" data-sheet="layers" aria-pressed="false">Layers</button><button type="button" data-sheet="side" aria-pressed="false">Readings</button></nav>
+</main>
+
+<div id="tip" role="tooltip" hidden></div>
+<p id="say" class="vh" aria-live="polite"></p>
+
+<dialog id="about" aria-labelledby="abouttitle">
+  <form method="dialog"><button class="mini quiet" value="close" aria-label="Close">Close</button></form>
+  <h2 id="abouttitle">What this shows, and what it cannot</h2>
+  <p>One globe for three questions about the chip industry: where demand is rising or falling, which market segment it comes from, and what could interrupt supply. Everything is public data. The month slider moves the demand, segment and supply layers through time; the live layers only exist for now.</p>
+  <h3>Where: demand by place</h3>
+  <ul class="plain">
+    <li><b>Chip imports by country</b> stand in for demand. They are each importing country's own customs count of chips (customs group 8542), from UN Comtrade. Countries report at their own pace, so each is read at its own newest three months, against the same three months a year earlier, and the period is always shown. Where a country's months are more than a year behind, its latest whole year is compared with the one before. A country with no figure has not reported yet; that is never a zero.</li>
+    <li>Imports are not the same as use. Chips are counted where they land, which is often where they are assembled into phones, servers and cars that are then exported. Hong Kong and Singapore pass most of what they import on to somewhere else, and those chips are counted again where they land next. So countries are never added up into a world total here; the world figure is the industry's own sales count.</li>
+    <li>China's monthly figures run well behind. Hong Kong, which passes most of its chips on to the mainland, reports promptly and is the nearest stand-in for China's demand in the meantime. The Netherlands counts its months and its years on different bases, so its change is worked out from months alone.</li>
+    <li><b>Chip sales by billing region</b> are the industry's own monthly count (World Semiconductor Trade Statistics) by the region a sale is billed to: the Americas, Europe, Japan and Asia Pacific, which includes China and Taiwan. That is where the buyer takes the invoice, not always where the chip ends up.</li>
+  </ul>
+  <h3>What: demand by market segment</h3>
+  <ul class="plain">
+    <li>Each segment adds up the sales of listed companies that mainly sell into it: US filings by quarter (SEC EDGAR) and Taiwan-listed companies' monthly sales (Taiwan Stock Exchange and Taipei Exchange, read through FinMind). Growth compares only companies that reported in both quarters. Taiwan sales are turned into dollars at a fixed NT$32 to the dollar, only so that large and small companies are weighed fairly.</li>
+    <li>A company is placed by its main market, and most sell into several. Samsung, SK hynix and others that do not file in the United States or Taiwan are missing.</li>
+    <li>Public data cannot split a segment's sales by country. So "where" comes from the imports and billing-region layers, and "what" from the segments. The markers shown for a segment are company headquarters, not where its products are sold.</li>
+    <li>Two things that drive demand are shown beside the segments they feed. Data-centre builders' spending is the cash each company paid for property and equipment, as first filed (SEC EDGAR). It is all of their capital spending, not data centres alone: Amazon's includes warehouses. New cars are passenger cars registered each month (OECD), and for the United States cars and light trucks sold (FRED). They are not adjusted for the seasons, so a month is only compared with the same month a year earlier, and there are no such figures for China, India or Mexico.</li>
+  </ul>
+  <h3>Supply</h3>
+  <ul class="plain">
+    <li><b>Chip plants</b> come from a volunteer-kept public list. It is incomplete, many plants state no capacity, and plants are placed at their town, not their exact site. A plant appears in the year it started production.</li>
+    <li><b>Trade lanes</b> are a year's exports from one country to another, as the exporter reported them. They join the two countries; they are not the routes ships and planes took. A country that had not yet reported a year is estimated from what its partners report, and marked.</li>
+  </ul>
+  <h3>Live risk</h3>
+  <ul class="plain">
+    <li>Earthquakes (USGS), storms, wildfires and volcanoes (NASA EONET), disaster alerts (GDACS) and current weather at the largest plant clusters (Open-Meteo) are fetched by your browser straight from those services every few minutes while this tab is open. Switch a live layer off and its service is not called.</li>
+    <li>"Within reach" is a rule of thumb about distance: about 150 km for a magnitude 6.4 earthquake, less for smaller ones and more for larger, counting depth; 300 to 500 km for a tropical storm depending on its winds; 100 km for a volcano or flood; 50 km for a wildfire. It says a plant is near enough to check on. It does not say anything was damaged.</li>
+  </ul>
+  <p id="aboutsrc">Sources: <a href="https://comtradeplus.un.org/" target="_blank" rel="noopener">UN Comtrade</a> (trade); <a href="https://www.wsts.org/67/Historical-Billings-Report" target="_blank" rel="noopener">World Semiconductor Trade Statistics</a> (sales by region); SEC EDGAR (US company filings, and data-centre builders' spending); Taiwan Stock Exchange and Taipei Exchange disclosures through <a href="https://finmindtrade.com/" target="_blank" rel="noopener">FinMind</a>; <a href="https://data-explorer.oecd.org/" target="_blank" rel="noopener">OECD</a> (new car registrations); <a href="https://fred.stlouisfed.org/" target="_blank" rel="noopener">FRED</a>, Federal Reserve Bank of St. Louis (US vehicle sales); <a href="https://en.wikipedia.org/wiki/List_of_semiconductor_fabrication_plants" target="_blank" rel="noopener">Wikipedia's list of semiconductor fabrication plants</a> (CC BY-SA), placed with <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY); <a href="https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php" target="_blank" rel="noopener">USGS earthquake feeds</a>; <a href="https://eonet.gsfc.nasa.gov/" target="_blank" rel="noopener">NASA EONET</a>; <a href="https://www.gdacs.org/" target="_blank" rel="noopener">GDACS</a>; weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0). Night-time Earth image: NASA Earth Observatory. Country outlines: Natural Earth. Globe: globe.gl.</p>
+  <p class="note">These are readings of public figures, not forecasts or advice. Check the source before relying on any one number.</p>
+</dialog>
+
+<script src="js/eye.js?v=20261222-6"></script>
+<script src="js/sound.js?v=20261222-6"></script>
+</body>
+</html>

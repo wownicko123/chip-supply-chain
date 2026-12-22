@@ -9,6 +9,11 @@ tier (sell-in against sell-through), TSMC month by month, the split between AI a
 else, memory by type, freight by rail, road, air and sea, and prices from the factory gate to the
 shop. A scorecard at the top answers ten questions about the cycle and changes as the page plays.
 
+It has a second tab, the live globe (`docs/eye.html`): a full-screen globe showing where chip
+demand is rising and falling by country (chip imports) and by market segment (listed companies'
+sales, data-centre builders' spending, car sales), with plants, trade lanes, a timeline, and live
+earthquakes, storms and weather near plant clusters.
+
 ## How it is put together
 
 - `docs/` is the site, served by GitHub Pages from the `main` branch. No build step.
@@ -16,6 +21,8 @@ shop. A scorecard at the top answers ten questions about the cycle and changes a
   - `docs/js/globe.js` draws the night-time globe (globe.gl); `docs/js/lanes.js` draws the flat
     "shipping lanes" map on a canvas. Both take the same description of a year's flows.
   - `docs/data/*.json` are the data files. They are rebuilt by the pipeline, not edited by hand.
+- `docs/eye.html`, `docs/js/eye.js` and `docs/css/eye.css` are the live globe. `pipeline/fetch_eye.py` writes its two
+  extra data files (`imports.json`, `demand.json`); `.github/workflows/eye.yml` runs it alone.
 - `pipeline/fetch.py` fetches every source and writes the data files. Each source is fetched on its
   own; if one fails, last week's file is kept and the failure is printed in the log.
 - `.github/workflows/refresh.yml` runs the pipeline every Monday and commits any change.
@@ -43,6 +50,10 @@ The SEC asks automated readers to identify themselves, so company filings are fe
 | Supply chain pressure | Federal Reserve Bank of New York | Monthly |
 | Trade between countries in polysilicon (HS 280461), silicon wafers (3818), chip-making equipment (8486) and chips (8542) | UN Comtrade | Yearly |
 | Chip plants | Wikipedia's list of semiconductor fabrication plants (CC BY-SA), placed with GeoNames (CC BY) | As edited |
+| Chip imports by country, yearly and monthly (HS 8542) | UN Comtrade, as reported by each importing country | Yearly, monthly |
+| Spending on property and equipment by data-centre builders | SEC EDGAR company facts | Quarterly |
+| New car registrations and sales | OECD; FRED (US Bureau of Economic Analysis) for the United States | Monthly |
+| Earthquakes, storms and other natural events, weather at plant clusters (live globe only, fetched in the browser) | USGS, NASA EONET, GDACS, Open-Meteo | Live |
 
 The night-time Earth image is from NASA Earth Observatory. The globe is drawn with globe.gl and the
 charts with Plotly.js (both MIT).
