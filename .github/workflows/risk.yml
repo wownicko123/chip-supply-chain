@@ -1,0 +1,61 @@
+name: Refresh risk data
+
+# Runs pipeline/fetch_risk.py: public cameras near chip plants, reservoirs and power, and the
+# materials whose supply is concentrated. A first look at the sources for now.
+
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "cams, water, materials or static to refresh one part; leave empty for all"
+        required: false
+        default: ""
+      look:
+        description: "addresses to read and print, separated by spaces (a first look at the sources)"
+        required: false
+        default: ""
+      try:
+        description: "a few lines to run against the sources (a first look at the sources)"
+        required: false
+        default: ""
+  push:
+    branches: [main]
+    paths: ["pipeline/fetch_risk.py"]
+
+permissions:
+  contents: write
+
+concurrency:
+  # the same group as the other refresh runs, so two runs never push at once; a look at the sources writes nothing and need not wait
+  group: ${{ (inputs.look || inputs.try) && format('look-{0}', github.run_id) || 'refresh' }}
+  cancel-in-progress: false
+
+jobs:
+  risk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Fetch cameras, water, power and materials
+        run: python pipeline/fetch_risk.py --out docs/data --only "$ONLY"
+        env:
+          ONLY: ${{ inputs.only }}
+          LOOK: ${{ inputs.look }}
+          TRY: ${{ inputs.try }}
+          PYTHONUNBUFFERED: "1"
+      - name: Publish if anything changed
+        if: ${{ !inputs.look && !inputs.try }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -f docs/data/risk.json ]; then git add docs/data/risk.json; fi
+          if git diff --cached --quiet; then
+            echo "No changes."
+          else
+            git commit -m "Refresh risk data $(date -u +%F)"
+            git pull --rebase --autostash
+            git push
+          fi
