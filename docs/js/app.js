@@ -284,7 +284,7 @@ const mapOk = k => { const a = MAPS[k].api(); return !!a && (!a.supported || a.s
 let globeOff = (() => { try { const c = document.createElement('canvas'); return !c.getContext('webgl2'); } catch (e) { return true; } })();
 function loadGlobe() {
   return loadGlobe.p || (loadGlobe.p = new Promise(done => { const add = (src, next) => { const t = document.createElement('script'); t.src = src; t.onload = next; t.onerror = () => done(false); document.head.appendChild(t); };
-    add('vendor/globe.gl.min.js', () => add('js/globe.js?v=20261222-3', () => done(true))); }));
+    add('vendor/globe.gl.min.js', () => add('js/globe.js?v=20261222-4', () => done(true))); }));
 }
 function dropGlobe() { globeOff = true; if (S.flowView === 'globe') S.flowView = 'lanes'; const b = document.querySelector('[data-k=flowView] [data-v=globe]'); if (b) b.hidden = true; }
 let mapSig = '', mapLook = '';
@@ -506,7 +506,7 @@ const when = x => MON[+x.slice(5, 7) - 1] + ' ' + x.slice(0, 4);
 const spread = (id, unit, f = num) => { const L = lines(id).map(t => [t.name, tail(t), t]).filter(e => e[1]).sort((a, b) => b[1][1] - a[1][1]); if (L.length < 2) return ''; const hi = L[0], lo = L[L.length - 1]; return `To ${when(hi[2].x[hi[1][0]])}: ${hi[0]} holds the highest reading, ${f(hi[1][1])}${unit}; ${lo[0]} the lowest, ${f(lo[1][1])}${unit}.`; };
 const MSG = {
   gFlow: () => { const y = flowYear(); if (y == null) return ''; const { lines: L, tot } = flowRows(y), ex = [...tot].sort((a, b) => b[1] - a[1]); if (!L.length || !ex.length) return '';
-    const tag = e => `${bare(e[0])} ($${num(e[1])}bn${e[0] === 'HKG' ? ', mostly passed on from elsewhere' : ''}${isEst(e[0], y) ? ', an estimate' : ''})`;
+    const tag = e => `${PLACE[e[0]]} ($${num(e[1])}bn${e[0] === 'HKG' ? ', mostly passed on from elsewhere' : ''}${isEst(e[0], y) ? ', an estimate' : ''})`;
     return `In ${y} the largest exporters of ${good()} were ${list(ex.slice(0, 4).map(tag))}. The largest single flow ran from ${PLACE[L[0].o]} to ${PLACE[L[0].d]}: $${num(L[0].v)}bn.`; },
   pFlowTop: () => { const y = flowYear(); if (y == null) return ''; const L = flowRows(y).lines; if (L.length < 5) return ''; const all = L.reduce((t, r) => t + r.v, 0); return `The five largest flows carry ${(L.slice(0, 5).reduce((t, r) => t + r.v, 0) / all * 100).toFixed(0)}% of the trade shown for ${y}.`; },
   pExport: () => { const y = flowYear(), ys = FLOWYEARS[S.good] || []; if (y == null || y === ys[0]) return ''; const y0 = ys[0], at0 = new Map(FLOWS.filter(r => r.g === S.good && r.d === 'WLD' && r.y === y0).map(r => [r.o, r.v]));
