@@ -226,22 +226,25 @@ def finmind(dataset, sid, start):
     return json.loads(get(f"https://api.finmindtrade.com/api/v4/data?dataset={dataset}&data_id={sid}&start_date={start}", ME)).get("data", [])
 
 
+TWQ0 = "2013-01-01"  # Taiwan companies' accounts are consolidated on today's rules from 2013; earlier ones are not comparable
+
+
 def tw_quarters(sid, with_capex):
     """A Taiwan company's quarterly accounts, NT$bn, by calendar quarter from Q0: sales, cost of sales, stock held at the
     quarter's end and, for companies that run plants, what they spent on buildings and machines."""
     qi = lambda d: (int(d[:4]) - Q0) * 4 + (int(d[5:7]) - 1) // 3  # noqa: E731
     cols = {"rev": {}, "cogs": {}, "inv": {}, "capex": {}}
-    for r in finmind("TaiwanStockFinancialStatements", sid, "2012-01-01"):
+    for r in finmind("TaiwanStockFinancialStatements", sid, TWQ0):
         key = {"Revenue": "rev", "CostOfGoodsSold": "cogs"}.get(r["type"])
         if key:
             cols[key][qi(r["date"])] = r["value"]
     time.sleep(1.2)
-    for r in finmind("TaiwanStockBalanceSheet", sid, "2012-01-01"):
+    for r in finmind("TaiwanStockBalanceSheet", sid, TWQ0):
         if r["type"] == "Inventories":
             cols["inv"][qi(r["date"])] = r["value"]
     if with_capex:
         time.sleep(1.2)
-        ytd = {r["date"]: -r["value"] for r in finmind("TaiwanStockCashFlowsStatement", sid, "2012-01-01") if r["type"] == "PropertyAndPlantAndEquipment"}
+        ytd = {r["date"]: -r["value"] for r in finmind("TaiwanStockCashFlowsStatement", sid, TWQ0) if r["type"] == "PropertyAndPlantAndEquipment"}
         before = {"06": "03-31", "09": "06-30", "12": "09-30"}  # the cash flow statement runs from the start of the year, so take the quarter before away
         for d, v in ytd.items():
             if d[5:7] == "03":
@@ -486,7 +489,8 @@ PLACES = {490: "TWN", 156: "CHN", 410: "KOR", 392: "JPN", 458: "MYS", 702: "SGP"
           528: "NLD", 372: "IRL", 376: "ISR", 344: "HKG", 251: "FRA", 484: "MEX", 188: "CRI", 699: "IND", 826: "GBR", 380: "ITA", 40: "AUT"}
 EXPORTERS = [490, 156, 410, 392, 458, 702, 842, 608, 704, 764, 276, 528, 372, 376, 344, 251, 484, 188]
 PARTNERS = [0, 490, 156, 344, 702, 410, 392, 458, 842, 704, 276, 484, 608, 764, 699, 528, 372, 251, 826, 380]
-GOODS = {"8542": "Chips", "8486": "Chip-making equipment"}
+# Customs groups, in the order goods move along the chain.
+GOODS = {"280461": "Polysilicon", "3818": "Silicon wafers", "8486": "Chip-making equipment", "8542": "Chips"}
 FIRST_FLOW_YEAR = 2012
 
 
@@ -610,7 +614,7 @@ COUNTRY_FIX = {"uk": "United Kingdom", "u.k.": "United Kingdom", "us": "United S
 PLACE_FIX = {("TW", "southern taiwan science park"): "Tainan", ("TW", "central taiwan science park"): "Taichung", ("TW", "hsinchu science park"): "Hsinchu",
              ("TW", "linkou"): "New Taipei", ("TW", "kaohsiung science park"): "Kaohsiung", ("TW", "chunan"): "Zhunan|Miaoli", ("TW", "longtan"): "Longtan|Taoyuan",
              ("TW", "taipei country"): "Taipei", ("JP", "kyushu"): "Kumamoto", ("JP", "miyasaki"): "Miyazaki", ("JP", "kunamoto"): "Kumamoto",
-             ("KR", "giheung"): "Yongin", ("KR", "kiheung"): "Yongin", ("KR", "hwasung"): "Hwaseong", ("KR", "eumsung kun"): "Eumseong|Chungju",
+             ("KR", "giheung"): "Yongin|Hwaseong|Suwon", ("KR", "kiheung"): "Yongin|Hwaseong|Suwon", ("KR", "hwasung"): "Hwaseong", ("KR", "eumsung kun"): "Eumseong|Chungju",
              ("CN", "lingang"): "Shanghai"}
 
 
