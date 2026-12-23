@@ -37,6 +37,10 @@ jobs:
         timeout-minutes: 15
         env:
           SEC_CONTACT: ${{ secrets.SEC_CONTACT }}
+      - name: Fetch what can disrupt supply
+        run: python pipeline/fetch_risk.py --out docs/data --budget 4
+        continue-on-error: true   # this file is extra too: the daily "Refresh risk data" run keeps it fresh in any case
+        timeout-minutes: 12
       - name: Publish if anything changed
         run: |
           git config user.name "github-actions[bot]"
