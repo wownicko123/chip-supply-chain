@@ -23,6 +23,8 @@ earthquakes, storms and weather near plant clusters.
   - `docs/data/*.json` are the data files. They are rebuilt by the pipeline, not edited by hand.
 - `docs/eye.html`, `docs/js/eye.js` and `docs/css/eye.css` are the live globe. `pipeline/fetch_eye.py` writes its two
   extra data files (`imports.json`, `demand.json`); `.github/workflows/eye.yml` runs it alone.
+  `pipeline/fetch_risk.py` writes `risk.json` (cameras, water, power, materials, chokepoints, export controls);
+  `.github/workflows/risk.yml` runs it every day.
 - `pipeline/fetch.py` fetches every source and writes the data files. Each source is fetched on its
   own; if one fails, last week's file is kept and the failure is printed in the log.
 - `.github/workflows/refresh.yml` runs the pipeline every Monday and commits any change.
@@ -54,6 +56,11 @@ The SEC asks automated readers to identify themselves, so company filings are fe
 | Spending on property and equipment by data-centre builders | SEC EDGAR company facts | Quarterly |
 | New car registrations and sales | OECD; FRED (US Bureau of Economic Analysis) for the United States | Monthly |
 | Earthquakes, storms and other natural events, weather at plant clusters (live globe only, fetched in the browser) | USGS, NASA EONET, GDACS, Open-Meteo | Live |
+| Public traffic and port cameras near chip sites (live globe) | Singapore LTA, Caltrans, Oregon TripCheck, City of Austin, Hong Kong Transport Department, Taiwan Freeway Bureau (list from an archived copy; may not load outside Taiwan) | Live pictures; list daily |
+| Taiwan reservoir levels; Lake Mead, Lake Powell, Lake Travis and county drought shares; Taiwan's power reserve | Taiwan Water Resources Agency, US Bureau of Reclamation and others named in the file, Taipower | Daily |
+| Who produces helium, gallium, tungsten and other chip materials, and their prices | USGS Mineral Commodity Summaries 2026 data release | Yearly |
+| Imports of those materials' customs groups by chip-making countries | UN Comtrade | Yearly |
+| Shipping chokepoints and export controls | A short register compiled from public record, each row with its source; check the source before relying on a date | As edited |
 
 The night-time Earth image is from NASA Earth Observatory. The globe is drawn with globe.gl and the
 charts with Plotly.js (both MIT).
