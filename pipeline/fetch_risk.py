@@ -42,8 +42,22 @@ TODAY = fetch.TODAY
 ASK = fetch.CURL  # a plain client name: nothing about who is asking goes to any source
 
 
-def get(url, tries=2, timeout=60, headers=ASK):
-    return fetch.get(url, headers, tries=tries, timeout=timeout)
+DOWN = set()   # hosts that did not answer at all in this run
+
+
+def get(url, tries=2, timeout=40, headers=ASK, mark=True):
+    """Reads an address. Some publishers cannot be reached from every network, and waiting out each request to one of them
+    would take most of a run, so a host that timed out once is not asked again (unless mark is False: a host known to stall
+    on one request and answer the next)."""
+    host = urllib.parse.urlsplit(url).netloc
+    if host in DOWN:
+        raise ConnectionError(f"{host} did not answer earlier in this run")
+    try:
+        return fetch.get(url, headers, tries=tries, timeout=timeout)
+    except Exception as e:  # noqa: BLE001
+        if mark and not isinstance(e, urllib.error.HTTPError) and isinstance(getattr(e, "reason", e), (TimeoutError, OSError)):
+            DOWN.add(host)
+        raise
 
 
 def km(a, b, c, d):
@@ -78,15 +92,15 @@ SPOTS = [
     ("Austin", 30.376, -97.636, 8, 12),             # the plants in the north-east of the city
     ("Hong Kong container port", 22.340, 114.125, 2.5, 8),
     ("Hong Kong airport", 22.310, 113.930, 4, 6),
-    ("Hong Kong and Shenzhen crossings", 22.503, 113.950, 5, 8),   # Shenzhen Bay
-    ("Hong Kong and Shenzhen crossings", 22.512, 114.070, 3, 8),   # Lok Ma Chau
+    ("Hong Kong and Shenzhen crossings", 22.503, 113.950, 5, 4),   # Shenzhen Bay
+    ("Hong Kong and Shenzhen crossings", 22.512, 114.070, 3, 4),   # Lok Ma Chau
 ]
 TOWN_REACH, TOWN_MOST = 15, 6   # around a town with two or more plants that is not named above
 
 SG = "Land Transport Authority, Singapore (data.gov.sg)"
 SG_PAGE = "https://onemotoring.lta.gov.sg/content/onemotoring/home/driving/traffic_information/traffic-cameras.html"
 # Singapore's list gives a number and a position but no name, so a camera is named by the crossing it stands at.
-SG_AREAS = [("Woodlands Checkpoint, the causeway to Malaysia", 1.4455, 103.7690), ("Tuas Checkpoint, the second link to Malaysia", 1.3480, 103.6360),
+SG_AREAS = [("Woodlands Checkpoint and its approaches, the causeway to Malaysia", 1.4455, 103.7690), ("Tuas Checkpoint and its approaches, the second link to Malaysia", 1.3480, 103.6360),
             ("Sentosa Gateway", 1.2600, 103.8237)]
 TW = "Freeway Bureau, Taiwan"
 TW_LIST = "https://tisvcloud.freeway.gov.tw/history/motc20/CCTV.xml"
@@ -125,10 +139,11 @@ def towns(fabs):
 
 
 def targets(fabs):
-    """Every circle a camera may fall in: the named spots, then each town of a plant cluster that no named spot already covers."""
+    """Every circle a camera may fall in: the named spots, then each town of a plant cluster that no named spot already
+    covers or stands for (the plant list puts Austin's plants in the middle of the city; the spot above is where they are)."""
     out = list(SPOTS)
     for name, lat, lon, n in towns(fabs):
-        if not any(km(lat, lon, s[1], s[2]) <= max(s[3], TOWN_REACH) for s in SPOTS):
+        if not any(name == s[0] or km(lat, lon, s[1], s[2]) <= max(s[3], TOWN_REACH) for s in SPOTS):
             out.append((name, lat, lon, TOWN_REACH, TOWN_MOST))
     return out
 
@@ -149,24 +164,21 @@ def looks_alive(url):
 
 
 def pick(found, spots, check=True, apart=0.7):
-    """found: [(lat, lon, row)] from one source -> the rows to keep. For each place the cameras nearest it, none within
-    `apart` km of one already kept so that they spread along the roads, and only those whose picture answers."""
-    by = {}
+    """found: [(lat, lon, row)] from one source -> the rows to keep. For each circle the cameras nearest its centre, none
+    within `apart` km of one already kept so that they spread along the roads, and only those whose picture answers."""
+    by = {}   # which circle -> the cameras nearer its centre than any other's
     for lat, lon, row in found:
-        best = min(((km(lat, lon, s[1], s[2]), s) for s in spots if km(lat, lon, s[1], s[2]) <= s[3]), default=None, key=lambda x: x[0])
+        best = min(((km(lat, lon, s[1], s[2]), i) for i, s in enumerate(spots) if km(lat, lon, s[1], s[2]) <= s[3]), default=None)
         if best:
-            first = dict(k="cam", id=row["id"], name=row["name"], place=best[1][0], lat=round(lat, 5), lon=round(lon, 5))
-            by.setdefault(best[1][0], []).append((best[0], lat, lon, {**first, **row}))
-    most = {}
-    for s in spots:
-        most[s[0]] = max(most.get(s[0], 0), s[4])
+            first = dict(k="cam", id=row["id"], name=row["name"], place=spots[best[1]][0], lat=round(lat, 5), lon=round(lon, 5))
+            by.setdefault(best[1], []).append((best[0], lat, lon, {**first, **row}))
     short = {}
-    for place, cams in by.items():   # twice as many as wanted, so that the dead ones can be dropped
+    for i, cams in by.items():   # twice as many as wanted, so that the dead ones can be dropped
         chosen = []
         for d, lat, lon, row in sorted(cams, key=lambda c: c[0]):
-            if len(chosen) < 2 * most[place] and all(km(lat, lon, c[1], c[2]) >= apart for c in chosen):
+            if len(chosen) < 2 * spots[i][4] and all(km(lat, lon, c[1], c[2]) >= apart for c in chosen):
                 chosen.append((d, lat, lon, row))
-        short[place] = [c[3] for c in chosen]
+        short[i] = [c[3] for c in chosen]
     if check:
         rows = [r for cams in short.values() for r in cams]
         with ThreadPoolExecutor(6) as ex:
@@ -176,8 +188,8 @@ def pick(found, spots, check=True, apart=0.7):
             count[m] = count.get(m, 0) + 1
         # the same picture from three cameras is the notice a publisher shows in place of a camera that is off
         good = {r["id"] for r, m in zip(rows, marks) if m and count[m] < 3}
-        short = {place: [r for r in cams if r["id"] in good] for place, cams in short.items()}
-    return [r for place in by for r in short[place][:most[place]]]
+        short = {i: [r for r in cams if r["id"] in good] for i, cams in short.items()}
+    return [r for i in sorted(by) for r in short[i][:spots[i][4]]]
 
 
 def cams_singapore(spots):
@@ -228,13 +240,13 @@ def cams_taiwan(spots, held=(), again=False):
     it is read once and the rows are kept from then on, unless `again` asks for it to be read afresh."""
     named = [s for s in SPOTS if s[1] > 21 and 119 < s[2] < 123]   # the named sites only: these rows cannot be checked, so keep them few
     try:
-        return pick(tw_parse(get(TW_LIST, tries=1, timeout=25).decode("utf-8", "replace"), TODAY, False), named, check=False), None
+        return pick(tw_parse(get(TW_LIST, tries=1, timeout=20).decode("utf-8", "replace"), TODAY, False), named, check=False), None
     except Exception as e:  # noqa: BLE001
         why = f"the bureau's list did not answer ({type(e).__name__})"
     listed = f"{TW_COPY[:4]}-{TW_COPY[4:6]}-{TW_COPY[6:8]}"
     if held and not again and all(r.get("listed") == listed for r in held):
         return list(held), f"{why}; kept the cameras from the Internet Archive's copy of {listed}, none of which could be checked"
-    text = get(f"http://web.archive.org/web/{TW_COPY}id_/{TW_LIST}", tries=3, timeout=120).decode("utf-8", "replace")
+    text = get(f"http://web.archive.org/web/{TW_COPY}id_/{TW_LIST}", tries=3, timeout=60).decode("utf-8", "replace")
     rows = pick(tw_parse(text, listed, True), named, check=False)
     return rows, f"{why}; cameras taken from the Internet Archive's copy of {listed}, none of which could be checked"
 
@@ -242,7 +254,7 @@ def cams_taiwan(spots, held=(), again=False):
 def cams_caltrans(spots):
     found = []
     for d in CALTRANS_DISTRICTS:
-        for o in json.loads(get(f"https://cwwp2.dot.ca.gov/data/d{d}/cctv/cctvStatusD{d:02d}.json", timeout=120))["data"]:
+        for o in json.loads(get(f"https://cwwp2.dot.ca.gov/data/d{d}/cctv/cctvStatusD{d:02d}.json"))["data"]:
             c = o["cctv"]
             loc, img = c["location"], c["imageData"]
             url = img["static"]["currentImageURL"]
@@ -364,7 +376,7 @@ def reservoirs(was):
     """Each reservoir's share of the water it can usefully hold, as Taiwan's Water Resources Agency states it in its table of
     reservoir conditions: name, water stored (in units of 10,000 cubic metres), level, percentage, time of the reading.
     The table has today's reading only, so one point of history is added each run. Dates are in the Republic's calendar."""
-    text = _text(get(WRA_TABLE, timeout=90, headers=fetch.BROWSER).decode("utf-8", "replace"))
+    text = _text(get(WRA_TABLE, headers=fetch.BROWSER).decode("utf-8", "replace"))
     held, out, today = {o["id"]: o for o in was}, [], date.today()
     for zh, (rid, name, serves, lat, lon) in RESERVOIRS.items():
         # a row may carry a remark between the name and its figures, but never another reservoir's name
@@ -391,12 +403,13 @@ TAIPOWER = "https://service.taipower.com.tw/data/opendata/apply/file/{}/001.csv"
 
 def power(was):
     """Taiwan's operating reserve at each day's peak, as Taipower publishes it: this year's file, the file for earlier years
-    and the week it expects next. The reserve is what could still be generated over what was being used."""
+    and the week it expects next. The reserve is what could still be generated over what was being used. Taipower's server
+    stalls on one request and answers the next, so each file is asked for more than once."""
     held = {o.get("c"): o for o in was}.get("TWN", {})
     pct = {p[0]: p[1] for p in held.get("hist", [])}
 
     def table(name, tries):
-        for line in csv.reader(io.StringIO(get(TAIPOWER.format(name), tries=tries, timeout=40).decode("utf-8-sig"))):
+        for line in csv.reader(io.StringIO(get(TAIPOWER.format(name), tries=tries, timeout=40, mark=False).decode("utf-8-sig"))):
             if len(line) >= 3 and re.fullmatch(r"\d{8}", line[0].strip()):
                 yield f"{line[0][:4]}-{line[0][4:6]}-{line[0][6:8]}", line
 
@@ -422,7 +435,7 @@ def power(was):
 
 def usbr(site):
     """A reservoir's daily height from the Bureau of Reclamation: [[date, feet above sea level]]."""
-    text = get(f"https://www.usbr.gov/uc/water/hydrodata/reservoir_data/{site}/csv/49.csv", timeout=120).decode("utf-8", "replace")
+    text = get(f"https://www.usbr.gov/uc/water/hydrodata/reservoir_data/{site}/csv/49.csv").decode("utf-8", "replace")
     pts = [[d, round(v, 2)] for d, x in (line.split(",")[:2] for line in text.splitlines()[1:] if "," in line) if (v := _num(x)) is not None]
     if not pts or pts[-1][0] < (date.today() - timedelta(days=30)).isoformat():
         raise ValueError("no recent day")
@@ -431,7 +444,7 @@ def usbr(site):
 
 def texas(lake):
     """A Texas reservoir's daily share of the water it can usefully hold, from the state's water board: [[date, percent]]."""
-    text = get(f"https://www.waterdatafortexas.org/reservoirs/individual/{lake}.csv", timeout=120).decode("utf-8", "replace")
+    text = get(f"https://www.waterdatafortexas.org/reservoirs/individual/{lake}.csv", timeout=60).decode("utf-8", "replace")
     lines = [line for line in text.splitlines() if line.strip() and not line.startswith("#")]
     names = None if lines and lines[0].startswith("date") else ["date", "water_level", "surface_area", "reservoir_storage", "conservation_storage", "percent_full"]
     pts = [[r["date"], v] for r in csv.DictReader(lines, fieldnames=names) if (v := _num(r.get("percent_full"))) is not None]
@@ -445,7 +458,7 @@ def drought(county):
     day = date.today()
     url = ("https://usdmdataservices.unl.edu/api/CountyStatistics/GetDroughtSeverityStatisticsByAreaPercent?aoi=" + county
            + f"&startdate=1/1/{day.year - 3}&enddate={day.month}/{day.day}/{day.year}&statisticsType=1")
-    pts = sorted([r["ValidStart"], v] for r in csv.DictReader(io.StringIO(get(url, timeout=90).decode("utf-8-sig"))) if (v := _num(r.get("D1"))) is not None and r.get("ValidStart"))
+    pts = sorted([r["ValidStart"], v] for r in csv.DictReader(io.StringIO(get(url).decode("utf-8-sig"))) if (v := _num(r.get("D1"))) is not None and r.get("ValidStart"))
     if not pts:
         raise ValueError("no map")
     return pts
@@ -502,12 +515,12 @@ MATERIALS = [
          why="Cools wafers during processing, carries other gases and is used to find leaks in vacuum equipment. It is drawn from a few natural-gas fields and cannot be made."),
     dict(id="neon", name="Neon, krypton and xenon", chapter="HELIUM AND RARE GASES", commodity="Neon", made=r"Rare gases production.*", hs="280429", flows="helium",
          hs_note="customs group 280429 is every rare gas other than argon, so its trade is shown once, under helium; the production figures are for neon alone",
-         why="Neon is the main gas in the lasers that print circuit patterns onto wafers; krypton and xenon are used in the same lasers and in etching."),
+         why="Neon is the main gas in the deep-ultraviolet lasers that print most circuit patterns onto wafers; krypton and xenon are used in the same lasers and in etching."),
     dict(id="gallium", name="Gallium", chapter="GALLIUM", commodity="Gallium", made=r"Primary production", price=r"Price, average unit value of imports.*", hs="811292",
-         hs_note="customs group 811292 also takes in unwrought germanium, indium, niobium and vanadium",
+         hs_note="customs group 811292 also takes in unwrought germanium, indium, niobium and vanadium, and the scrap and powder of all of them",
          why="Made into gallium arsenide and gallium nitride, the materials of radio chips, power electronics, LEDs and lasers."),
     dict(id="germanium", name="Germanium", chapter="GERMANIUM", commodity="Germanium", made=None, price=r"Price, annual average.*Germanium metal", hs="811292", flows="gallium",
-         hs_note="customs group 811292 also takes in unwrought gallium, indium, niobium and vanadium, so its trade is shown once, under gallium",
+         hs_note="customs group 811292 also takes in unwrought gallium, indium, niobium and vanadium, and the scrap and powder of all of them, so its trade is shown once, under gallium",
          why="Alloyed with silicon in fast transistors, and used in fibre optics, infrared optics and the solar cells of satellites."),
     dict(id="fluorspar", name="Fluorspar", chapter="FLUORSPAR", commodity="Fluorspar", made=r"Mine production", price=r"Price.*Acid grade", hs="252922",
          hs_note="customs group 252922 is acid-grade fluorspar, the grade made into hydrofluoric acid; the production figures cover every grade",
@@ -532,7 +545,7 @@ MATERIALS = [
          why="Lines and caps the copper wiring of advanced chips and forms some of their smallest contacts. Most cobalt goes into batteries."),
     dict(id="rare-earths", name="Rare earths", chapter="RARE EARTHS", commodity="Rare Earths", made=r"Mine production", price=r"Price.*Neodymium-praseodymium.*", hs="2846",
          hs_note="customs group 2846 is the compounds of rare-earth metals, the form most are traded in; the metals themselves are 280530",
-         why="Cerium oxide polishes wafers flat, lanthanum goes into transistor gates, and rare-earth magnets drive the motors of chip-making machines."),
+         why="Cerium oxide polishes wafers flat, yttrium oxide coats the insides of etching chambers, and rare-earth magnets drive the motors of chip-making machines."),
 ]
 USGS_ITEM = "696a75d5d4be0228872d3bf8"   # the 2026 release, used if the catalogue search finds nothing newer
 # The Survey's name for a country -> the three-letter code the map uses
@@ -565,7 +578,14 @@ MORE_WHERE = {
     "SEN": ("Senegal", 14.4, -14.5), "VEN": ("Venezuela", 7.1, -66.2), "ECU": ("Ecuador", -1.4, -78.4), "GTM": ("Guatemala", 15.7, -90.3), "JAM": ("Jamaica", 18.1, -77.3),
     "JOR": ("Jordan", 31.3, 36.8), "BWA": ("Botswana", -22.2, 23.8), "LSO": ("Lesotho", -29.6, 28.2), "AGO": ("Angola", -12.3, 17.5), "CMR": ("Cameroon", 5.7, 12.7),
     "GIN": ("Guinea", 10.4, -10.9), "MLI": ("Mali", 17.3, -3.5), "MRT": ("Mauritania", 20.3, -10.3), "TGO": ("Togo", 8.5, 1.0), "AZE": ("Azerbaijan", 40.3, 47.7),
-    "TKM": ("Turkmenistan", 39.1, 59.4), "AFG": ("Afghanistan", 33.8, 66.0), "SYR": ("Syria", 35.0, 38.5), "KEN": ("Kenya", 0.5, 37.9), "CYP": ("Cyprus", 35.0, 33.2)}
+    "TKM": ("Turkmenistan", 39.1, 59.4), "AFG": ("Afghanistan", 33.8, 66.0), "SYR": ("Syria", 35.0, 38.5), "KEN": ("Kenya", 0.5, 37.9), "CYP": ("Cyprus", 35.0, 33.2),
+    "BHS": ("Bahamas", 24.7, -78.0), "BIH": ("Bosnia and Herzegovina", 44.2, 17.8), "BRN": ("Brunei", 4.5, 114.7), "COG": ("Congo", -0.7, 15.2), "MAC": ("Macao", 22.17, 113.55),
+    "MKD": ("North Macedonia", 41.6, 21.7), "HRV": ("Croatia", 45.1, 15.2), "ALB": ("Albania", 41.1, 20.1), "MDA": ("Moldova", 47.2, 28.5), "MNE": ("Montenegro", 42.7, 19.3),
+    "MLT": ("Malta", 35.9, 14.4), "DOM": ("Dominican Republic", 18.9, -70.5), "PAN": ("Panama", 8.5, -80.1), "HND": ("Honduras", 14.8, -86.6), "NIC": ("Nicaragua", 12.9, -85.0),
+    "SLV": ("El Salvador", 13.7, -88.9), "URY": ("Uruguay", -32.8, -56.0), "PRY": ("Paraguay", -23.2, -58.4), "GUY": ("Guyana", 4.8, -58.9), "SUR": ("Suriname", 4.1, -55.9),
+    "BGD": ("Bangladesh", 23.7, 90.3), "NPL": ("Nepal", 28.2, 84.0), "KHM": ("Cambodia", 12.6, 104.9), "LBN": ("Lebanon", 33.9, 35.9), "IRQ": ("Iraq", 33.0, 43.8),
+    "LBY": ("Libya", 27.0, 17.0), "SDN": ("Sudan", 15.6, 30.0), "NER": ("Niger", 17.4, 9.4), "BFA": ("Burkina Faso", 12.3, -1.7), "LBR": ("Liberia", 6.4, -9.4),
+    "MWI": ("Malawi", -13.2, 34.3), "SWZ": ("Eswatini", -26.5, 31.5), "MUS": ("Mauritius", -20.3, 57.6), "FJI": ("Fiji", -17.8, 178.0)}
 WHERE = {**MORE_WHERE, **fetch_eye.WHERE}
 
 
@@ -595,7 +615,7 @@ def usgs_table():
         it = json.loads(get(f"https://www.sciencebase.gov/catalog/item/{USGS_ITEM}?format=json"))
         f = next(f for f in it["files"] if re.fullmatch(r"MCS\d{4}_Commodities_Data\.csv", f["name"]))
         found = (int(f["name"][3:7]), it.get("citation") or it["title"], f["url"])
-    raw = get(found[2], timeout=180)
+    raw = get(found[2], timeout=90)
     try:
         text = raw.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -704,7 +724,7 @@ def flows_from(raw, mid, hs, year, codes):
     for d in IMPORTERS:
         got = by.get(d, {})
         total = got.pop("WLD", None) or sum(got.values())
-        if not total:
+        if not round(total / 1e9, 4):
             continue
         out.append(dict(k="mflow", id=mid, y=year, o="WLD", d=d, v=round(total / 1e9, 4)))
         for o, v in sorted(got.items(), key=lambda x: -x[1])[:SUPPLIERS]:
@@ -746,7 +766,7 @@ def fetch_flows(was, asked, budget):
         time.sleep(max(0.0, fetch_eye.GAP - (time.monotonic() - clock["at"])))
         clock["n"] += 1
         try:
-            raw = json.loads(get(TRADE.format(codes=",".join(str(numbers[c]) for c in who), year=year, hs=hs[mid]), tries=1, timeout=90)).get("data") or []
+            raw = json.loads(fetch.get(TRADE.format(codes=",".join(str(numbers[c]) for c in who), year=year, hs=hs[mid]), ASK, tries=1, timeout=90)).get("data") or []
         finally:
             clock["at"] = time.monotonic()
         if len(raw) >= fetch_eye.CAP and len(who) > 1:  # the answer was cut off, so ask for half the countries at a time
@@ -810,13 +830,13 @@ def fetch_materials(was, asked, budget):
 EIA = "https://www.eia.gov/international/analysis/special-topics/World_Oil_Transit_Chokepoints"
 CHOKES = [
     dict(id="taiwan-strait", name="Taiwan Strait", lat=24.5, lon=119.6, src="https://en.wikipedia.org/wiki/Taiwan_Strait",
-         why="The sea lane between Taiwan and mainland China, and the main route for ships between north-east Asia and the rest of the world. Most of the world's most advanced chips are made on its eastern shore."),
+         why="The sea lane between Taiwan and mainland China, one of the world's busiest, on the route between north-east Asia's ports and south-east Asia, the Middle East and Europe. Most of the world's most advanced chips are made on its eastern shore."),
     dict(id="luzon-strait", name="Luzon Strait", lat=20.5, lon=121.5, src="https://en.wikipedia.org/wiki/Luzon_Strait",
-         why="The passage between Taiwan and the Philippines that ships take to stay out of the Taiwan Strait, and the path of many of the undersea cables that join east Asia to the Americas. An earthquake here in December 2006 cut several of them at once."),
+         why="The passage between Taiwan and the Philippines that ships take to stay out of the Taiwan Strait, and the path of many of the undersea cables that join east and south-east Asia to each other and to North America. Earthquakes here in December 2006 cut several of them at once."),
     dict(id="malacca", name="Strait of Malacca", lat=2.5, lon=101.4, src=EIA,
          why="The shortest sea route between the Indian Ocean and east Asia, past Singapore and Malaysia's chip assembly and test plants. Oil and gas for Taiwan, South Korea and Japan come through it."),
     dict(id="hormuz", name="Strait of Hormuz", lat=26.6, lon=56.3, src=EIA,
-         why="The only way out of the Gulf by sea. Qatar, one of the two largest helium producers, ships its helium through it, along with about a fifth of the world's oil and much of its liquefied natural gas."),
+         why="The only way out of the Gulf by sea. Qatar, one of the two largest producers of helium, ships it out through this strait, and about a fifth of the world's oil and much of its liquefied natural gas pass through it too."),
     dict(id="bab-el-mandeb", name="Bab el-Mandeb", lat=12.6, lon=43.4, src=EIA,
          why="The southern gate of the Red Sea, on the sea route between Asia and Europe. Attacks on ships here from late 2023 sent much of that traffic round Africa instead."),
     dict(id="suez", name="Suez Canal", lat=30.5, lon=32.35, src=EIA,
@@ -829,7 +849,7 @@ CHOKES = [
          why="ASML, based here, is the only maker of the extreme-ultraviolet lithography machines that print the most advanced chips."),
 ]
 METI, MOFCOM, NL = "https://www.meti.go.jp/english/", "https://www.mofcom.gov.cn/", "https://www.government.nl/"
-# Compiled from public record; check the source before relying on a date. date is the day a measure took effect.
+# Compiled from public record; check the source before relying on a date. date is the day a measure took effect, or the day it was announced where the text says so.
 CONTROLS = [
     dict(date="2019-07-04", c="JPN", material="hydrogen fluoride, photoresist, fluorinated polyimide", src=METI,
          what="Japan's Ministry of Economy, Trade and Industry began to require a licence for each shipment to South Korea of hydrogen fluoride, photoresist and fluorinated polyimide (announced 1 July 2019). The requirement was lifted in March 2023."),
@@ -847,7 +867,7 @@ CONTROLS = [
          src="https://www.government.nl/latest/news/2024/09/06/the-netherlands-expands-export-control-measure-advanced-semiconductor-manufacturing-equipment",
          what="The Netherlands extended its licence requirement to older deep-ultraviolet immersion lithography machines (announced 6 September 2024)."),
     dict(date="2024-12-02", c="USA", material="chip-making equipment", src="https://www.federalregister.gov/documents/2024/12/05/2024-28270/foreign-produced-direct-product-rule-additions-and-refinements-to-controls-for-advanced-computing",
-         what="The US Bureau of Industry and Security added controls on further chip-making equipment, on high-bandwidth memory and on software for making chips, extended them to equipment made abroad with US technology, and added about 140 Chinese companies to its Entity List (89 FR 96790 and 89 FR 96830)."),
+         what="The US Bureau of Industry and Security added controls on further chip-making equipment, on high-bandwidth memory and on software for making chips, extended them to equipment made abroad with US technology, and added about 140 companies, most of them Chinese, to its Entity List (89 FR 96790 and 89 FR 96830)."),
     dict(date="2024-12-03", c="CHN", material="gallium, germanium, antimony", ids=["gallium", "germanium"], src=MOFCOM,
          what="China's Ministry of Commerce banned the export to the United States of gallium, germanium, antimony and superhard materials (Announcement No. 46 of 2024). In November 2025 it suspended the ban until 27 November 2026; check the source for what holds now."),
     dict(date="2025-02-04", c="CHN", material="tungsten, tellurium, bismuth, molybdenum, indium", ids=["tungsten"], src=MOFCOM,
@@ -855,7 +875,7 @@ CONTROLS = [
     dict(date="2025-04-04", c="CHN", material="rare earths", ids=["rare-earths"], src=MOFCOM,
          what="China's Ministry of Commerce and customs administration began to require an export licence for seven medium and heavy rare earths: samarium, gadolinium, terbium, dysprosium, lutetium, scandium and yttrium (Announcement No. 18 of 2025)."),
     dict(date="2025-10-09", c="CHN", material="rare earths", ids=["rare-earths"], src=MOFCOM,
-         what="China's Ministry of Commerce announced wider controls on rare earths, on the technology for processing them and on goods made abroad that contain them (Announcements No. 55 to 58, 61 and 62 of 2025). In November 2025 it suspended them until 10 November 2026; check the source for what holds now."),
+         what="China's Ministry of Commerce announced, on this day, wider export controls: on more rare earths, on the technology for processing them and on goods made abroad that contain them. In November 2025 it suspended them until 10 November 2026; check the source for what holds now."),
 ]
 
 
@@ -876,8 +896,8 @@ NOTE = (
     "conditions on the site of Taiwan's Water Resources Agency (https://www.wra.gov.tw/ReservoirWarningTable.aspx?n=46046), which the agency marks as automatic readings not fully checked "
     "by hand; the table holds one reading, so hist gains one point a run; serves names the city or county, and positions are to about a hundredth of a degree. water rows: Lake Mead and Lake Powell in feet above sea level (US Bureau of Reclamation), with the "
     "heights at which a shortage is declared in marks; Lake Travis as a percentage of usable storage (Texas Water Development Board); and the share of a county in moderate drought or "
-    "worse (US Drought Monitor: National Drought Mitigation Center, USDA and NOAA). power rows: Taiwan's operating reserve at each day's peak as a percentage of the load, with the week "
-    "Taipower expects next in ahead; Taipower calls supply tight under 10% and gives a warning under 6%. "
+    "worse (US Drought Monitor: National Drought Mitigation Center, USDA and NOAA). power rows: Taiwan's operating reserve at each day's peak as a percentage of the load and in megawatts, "
+    "with the week Taipower expects next in ahead; Taipower calls supply tight under 10% and gives a warning under 6%. zh, where present, is a name in Chinese. "
     "material rows: each country's share of world production in year y from the US Geological Survey's Mineral Commodity Summaries data release, the three largest named countries added "
     "in top3, c=OTH for the countries the Survey does not name, and price as the Survey prints it, which is often quoted from a trade publication it names; hs is the customs group the "
     "trade rows use and hs_note says where that group is wider than the material; flows names the material whose trade rows also stand for this one. mflow rows: imports of that customs "
@@ -886,6 +906,22 @@ NOTE = (
     "name and a point for each country code. "
     "choke and control rows: compiled from public record; check the source before relying on a date. src is the issuing body's own notice where its address is known and otherwise the "
     "body's home page.")
+
+
+ORDER = ["cam", "reservoir", "water", "power", "material", "mflow", "choke", "control"]
+
+
+def save(path, rows, failed, asked):
+    """Writes the file as it stands. Called after every part, so that a run cut short keeps what it had got."""
+    body = [o for k in ORDER for o in rows.get(k, [])]
+    if not body:
+        return
+    used = {o.get("c") for o in rows.get("control", [])} | {o["o"] for o in rows.get("mflow", [])} | {o["d"] for o in rows.get("mflow", [])}
+    used = (used | {p["c"] for o in rows.get("material", []) for p in o.get("producers", [])}) - {"WLD", "OTH", "", None}
+    places = {c: dict(name=WHERE[c][0], lat=WHERE[c][1], lon=WHERE[c][2]) for c in sorted(used) if c in WHERE}
+    if used - set(WHERE):
+        print("risk: no point for", " ".join(sorted(used - set(WHERE))))
+    fetch.write(path, [dict(k="info", asof=TODAY, failed=failed, unit_mflow="$bn a year", places=places, asked=asked, note=NOTE)] + body)
 
 
 def main():
@@ -905,32 +941,28 @@ def main():
         else:
             was.setdefault(o.get("k"), []).append(o)
     asked = dict(before.get("asked", {}))
-    jobs = {"cams": lambda: fetch_cams(was, out, a.again), "water": lambda: fetch_water(was), "materials": lambda: fetch_materials(was, asked, a.budget * 60), "static": fetch_static}
-    rows, failed = dict(was), []
+    # the part that asks Comtrade, slowly, goes last
+    jobs = {"cams": lambda: fetch_cams(was, out, a.again), "water": lambda: fetch_water(was), "static": fetch_static, "materials": lambda: fetch_materials(was, asked, a.budget * 60)}
+    rows = dict(was)
+    failed = {name: [f for f in before.get("failed", []) if f.startswith(name + ": ")] for name in jobs}   # what was wrong with a part not run today is still wrong
     for name, fn in jobs.items():
         if only and name not in only:
-            failed += [f for f in before.get("failed", []) if f.startswith(name + ": ")]   # what was wrong with a part not run today is still wrong
             continue
         try:
             got = fn()
             rows.update(got[0])
-            failed += [f"{name}: {f}" for f in got[1]]
+            failed[name] = [f"{name}: {f}" for f in got[1]]
             if name == "materials":
                 asked = got[2]
         except Exception as e:  # noqa: BLE001
-            failed.append(f"{name}: {type(e).__name__} {e}, kept the rows already held")
-    for f in failed:
-        print("FAILED risk:", f)
-    order = ["cam", "reservoir", "water", "power", "material", "mflow", "choke", "control"]
-    body = [o for k in order for o in rows.get(k, [])]
-    if not body:
+            failed[name] = [f"{name}: {type(e).__name__} {e}, kept the rows already held"]
+        save(path, rows, [f for fs in failed.values() for f in fs], asked)
+    for fs in failed.values():
+        for f in fs:
+            print("FAILED risk:", f)
+    print("risk:", " ".join(f"{k}:{len(rows.get(k, []))}" for k in ORDER))
+    if not any(rows.get(k) for k in ORDER):
         print("FAILED risk: nothing came back and nothing was held, no file written")
-        return
-    used = {o.get("c") for o in rows.get("control", [])} | {o["o"] for o in rows.get("mflow", [])} | {o["d"] for o in rows.get("mflow", [])}
-    used |= {p["c"] for o in rows.get("material", []) for p in o.get("producers", [])}
-    places = {c: dict(name=WHERE[c][0], lat=WHERE[c][1], lon=WHERE[c][2]) for c in sorted(used - {"WLD", "OTH", "", None}) if c in WHERE}
-    print("risk:", " ".join(f"{k}:{len(rows.get(k, []))}" for k in order), "| no point for:", " ".join(sorted(c for c in used - {"WLD", "OTH", "", None} if c not in WHERE)) or "none")
-    fetch.write(path, [dict(k="info", asof=TODAY, failed=failed, unit_mflow="$bn a year", places=places, asked=asked, note=NOTE)] + body)
 
 
 if __name__ == "__main__":
