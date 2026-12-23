@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Live globe: where chip demand is rising and falling, and what threatens supply</title>
-<meta name="description" content="A live globe of the chip industry from public data: chip imports by country, sales by market segment, chip plants and trade lanes through time, and earthquakes and storms near plants right now.">
+<meta name="description" content="A live globe of the chip industry from public data: chip imports by country, sales by market segment, chip plants and trade lanes through time, and what could disrupt supply: earthquakes and storms near plants right now, water, power, scarce materials, chokepoints and export controls, with public cameras near the sites.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2304050b'/%3E%3Crect x='9' y='9' width='14' height='14' fill='none' stroke='%23d9b25f' stroke-width='2'/%3E%3Cpath d='M12 5v4M16 5v4M20 5v4M12 23v4M16 23v4M20 23v4M5 12h4M5 16h4M5 20h4M23 12h4M23 16h4M23 20h4' stroke='%237d92ff' stroke-width='2'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/site.css?v=20261222-6">
-<link rel="stylesheet" href="css/eye.css?v=20261222-6">
+<link rel="stylesheet" href="css/eye.css?v=20261223-1">
 </head>
 <body class="eye">
 
@@ -15,8 +15,8 @@
   <a class="home" href="index.html" title="Back to the chip supply chain page"><span aria-hidden="true">←</span><b>Chip supply chain</b></a>
   <h1 class="brand"><svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true"><circle cx="14" cy="14" r="9.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M4.7 14h18.6M14 4.7c-5.4 5.2-5.4 13.4 0 18.6M14 4.7c5.4 5.2 5.4 13.4 0 18.6" stroke="currentColor" stroke-width="1.4" fill="none"/></svg>Live globe</h1>
   <div class="find" id="find" role="search">
-    <label class="vh" for="q">Find a country, company or plant city</label>
-    <input type="search" id="q" placeholder="Find a country, company or plant city" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="qlist" aria-autocomplete="list">
+    <label class="vh" for="q">Find a country, company, plant city, material or reservoir</label>
+    <input type="search" id="q" placeholder="Find a place, company or material" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="qlist" aria-autocomplete="list">
     <ul id="qlist" role="listbox" aria-label="Matches" hidden></ul>
   </div>
   <button class="mini quiet" id="aboutBtn" type="button" aria-haspopup="dialog">What this shows</button>
@@ -40,12 +40,14 @@
     <header class="railhead">
       <div class="tabs" role="tablist" aria-label="Readings">
         <button type="button" role="tab" id="tab-demand" data-tab="demand" aria-controls="pane-demand" aria-selected="true">Demand</button>
-        <button type="button" role="tab" id="tab-risk" data-tab="risk" aria-controls="pane-risk" aria-selected="false">Live risk<span id="riskcount"></span></button>
+        <button type="button" role="tab" id="tab-watch" data-tab="watch" aria-controls="pane-watch" aria-selected="false">Disruption<span id="watchcount"></span></button>
+        <button type="button" role="tab" id="tab-risk" data-tab="risk" aria-controls="pane-risk" aria-selected="false">Live risk</button>
       </div>
       <button type="button" class="fold" data-fold="side" aria-expanded="true" title="Hide the readings">Hide</button>
     </header>
     <div class="railbody">
       <div id="pane-demand" role="tabpanel" aria-labelledby="tab-demand"></div>
+      <div id="pane-watch" role="tabpanel" aria-labelledby="tab-watch" hidden></div>
       <div id="pane-risk" role="tabpanel" aria-labelledby="tab-risk" hidden></div>
       <div id="detail" hidden aria-live="polite"></div>
     </div>
@@ -74,7 +76,7 @@
 <dialog id="about" aria-labelledby="abouttitle">
   <form method="dialog"><button class="mini quiet" value="close" aria-label="Close">Close</button></form>
   <h2 id="abouttitle">What this shows, and what it cannot</h2>
-  <p>One globe for three questions about the chip industry: where demand is rising or falling, which market segment it comes from, and what could interrupt supply. Everything is public data. The month slider moves the demand, segment and supply layers through time; the live layers only exist for now.</p>
+  <p>One globe for three questions about the chip industry: where demand is rising or falling, which market segment it comes from, and what could interrupt supply. Everything is public data. The month slider moves the demand, segment and supply layers through time, and with them the export controls and any earlier reservoir readings; the live layers, the cameras and the disruption watch only exist for now.</p>
   <h3>Where: demand by place</h3>
   <ul class="plain">
     <li><b>Chip imports by country</b> stand in for demand. They are each importing country's own customs count of chips (customs group 8542), from UN Comtrade. Countries report at their own pace, so each is read at its own newest three months, against the same three months a year earlier, and the period is always shown. Where a country's months are more than a year behind, its latest whole year is compared with the one before. A country with no figure has not reported yet; that is never a zero.</li>
@@ -94,16 +96,41 @@
     <li><b>Chip plants</b> come from a volunteer-kept public list. It is incomplete, many plants state no capacity, and plants are placed at their town, not their exact site. A plant appears in the year it started production.</li>
     <li><b>Trade lanes</b> are a year's exports from one country to another, as the exporter reported them. They join the two countries; they are not the routes ships and planes took. A country that had not yet reported a year is estimated from what its partners report, and marked.</li>
   </ul>
+  <h3>What could disrupt supply</h3>
+  <ul class="plain">
+    <li><b>Water.</b> Chip plants use very large amounts of ultra-pure water. A reservoir is shown by how full it is on the date beside it, with the change on a month earlier where the file has a reading from then. Rainfall at the twelve largest plant clusters is the rain over the latest 90 days against the average for the same 90 days in the five years before, worked out in your browser from Open-Meteo's archive. That archive is a weather model's reconstruction, not a rain gauge, and where less than 20 mm usually falls in those days no comparison is drawn.</li>
+    <li><b>Materials.</b> Each material shows who produced it in the year stated, as shares of world production, and where chip-making countries imported its customs group from, as each importer reported. A customs group can hold more than the one material, and a share of production is not a share of what chip plants buy. Showing a material on the globe takes the place of the chip-import discs and trade lanes until it is switched off.</li>
+    <li><b>Chokepoints and export controls</b> are a short hand-kept list, each with its reason and its source. A control is listed by the day it took effect and follows the month slider; a later change to it shows only where the file records one.</li>
+    <li><b>Power</b> is a grid's spare generating capacity over the day's peak demand, as its operator reports it.</li>
+    <li><b>The disruption watch</b> puts in one list whatever is past its line right now: a live event with a chip plant within reach; a reservoir under 40% full, or down more than 10 points in a month; a plant cluster with under 60% of its usual rain; a material whose three largest producers make over 80% of world supply and that has an export control in force; a grid with under 10% of power in reserve. What moves from day to day comes first, ranked by how far past its line each one is, times the chip-making capacity at stake: the wafers a month at the plants within an event's reach, within 60 km of a reservoir, in a dry cluster, or in the country of a thin grid. Materials follow, most concentrated first, because their figures change only once a year. These are reasons to look, not forecasts: a low reservoir or a material from few countries does not mean supply will be cut.</li>
+    <li><b>Cameras</b> are public traffic and port cameras near plants, headquarters and chokepoints, run by road and port authorities and listed in the data file. None is inside a plant or an office: they show public roads and harbours. Your browser fetches each picture straight from its source, about every 45 seconds while one is in view, so that source sees your address just as it would if you opened its own page. A feed may be blocked outside its own country, switched off or moved; then the page says it is not reachable, and any picture it already had keeps the time it was fetched.</li>
+  </ul>
   <h3>Live risk</h3>
   <ul class="plain">
     <li>Earthquakes (USGS), storms, wildfires and volcanoes (NASA EONET), disaster alerts (GDACS) and current weather at the largest plant clusters (Open-Meteo) are fetched by your browser straight from those services every few minutes while this tab is open. Switch a live layer off and its service is not called.</li>
     <li>"Within reach" is a rule of thumb about distance: about 150 km for a magnitude 6.4 earthquake, less for smaller ones and more for larger, counting depth; 300 to 500 km for a tropical storm depending on its winds; 100 km for a volcano or flood; 50 km for a wildfire. It says a plant is near enough to check on. It does not say anything was damaged.</li>
   </ul>
-  <p id="aboutsrc">Sources: <a href="https://comtradeplus.un.org/" target="_blank" rel="noopener">UN Comtrade</a> (trade); <a href="https://www.wsts.org/67/Historical-Billings-Report" target="_blank" rel="noopener">World Semiconductor Trade Statistics</a> (sales by region); SEC EDGAR (US company filings, and data-centre builders' spending); Taiwan Stock Exchange and Taipei Exchange disclosures through <a href="https://finmindtrade.com/" target="_blank" rel="noopener">FinMind</a>; <a href="https://data-explorer.oecd.org/" target="_blank" rel="noopener">OECD</a> (new car registrations); <a href="https://fred.stlouisfed.org/" target="_blank" rel="noopener">FRED</a>, Federal Reserve Bank of St. Louis (US vehicle sales); <a href="https://en.wikipedia.org/wiki/List_of_semiconductor_fabrication_plants" target="_blank" rel="noopener">Wikipedia's list of semiconductor fabrication plants</a> (CC BY-SA), placed with <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY); <a href="https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php" target="_blank" rel="noopener">USGS earthquake feeds</a>; <a href="https://eonet.gsfc.nasa.gov/" target="_blank" rel="noopener">NASA EONET</a>; <a href="https://www.gdacs.org/" target="_blank" rel="noopener">GDACS</a>; weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0). Night-time Earth image: NASA Earth Observatory. Country outlines: Natural Earth. Globe: globe.gl.</p>
+  <p id="aboutsrc">Sources: <a href="https://comtradeplus.un.org/" target="_blank" rel="noopener">UN Comtrade</a> (trade); <a href="https://www.wsts.org/67/Historical-Billings-Report" target="_blank" rel="noopener">World Semiconductor Trade Statistics</a> (sales by region); SEC EDGAR (US company filings, and data-centre builders' spending); Taiwan Stock Exchange and Taipei Exchange disclosures through <a href="https://finmindtrade.com/" target="_blank" rel="noopener">FinMind</a>; <a href="https://data-explorer.oecd.org/" target="_blank" rel="noopener">OECD</a> (new car registrations); <a href="https://fred.stlouisfed.org/" target="_blank" rel="noopener">FRED</a>, Federal Reserve Bank of St. Louis (US vehicle sales); <a href="https://en.wikipedia.org/wiki/List_of_semiconductor_fabrication_plants" target="_blank" rel="noopener">Wikipedia's list of semiconductor fabrication plants</a> (CC BY-SA), placed with <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY); <a href="https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php" target="_blank" rel="noopener">USGS earthquake feeds</a>; <a href="https://eonet.gsfc.nasa.gov/" target="_blank" rel="noopener">NASA EONET</a>; <a href="https://www.gdacs.org/" target="_blank" rel="noopener">GDACS</a>; weather and rainfall data by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0); the addresses of Singapore's current traffic pictures from <a href="https://data.gov.sg/" target="_blank" rel="noopener">data.gov.sg</a>. Night-time Earth image: NASA Earth Observatory. Country outlines: Natural Earth. Globe: globe.gl.</p>
+  <p id="aboutrisk" hidden></p>
   <p class="note">These are readings of public figures, not forecasts or advice. Check the source before relying on any one number.</p>
 </dialog>
 
-<script src="js/eye.js?v=20261222-6"></script>
+<dialog id="viewer" aria-labelledby="viewname">
+  <div class="vhead">
+    <div><h2 id="viewname"></h2><p id="viewwhere"></p></div>
+    <form method="dialog"><button class="mini quiet" value="close">Close</button></form>
+  </div>
+  <figure id="viewslot"><div class="pic"></div><figcaption><span class="stamp" aria-live="off"></span><button type="button" class="link retry" data-act="camretry">Try again</button></figcaption></figure>
+  <div class="vfoot">
+    <button type="button" class="mini quiet" data-act="camstep" data-d="-1">Previous</button>
+    <span id="viewcount"></span>
+    <button type="button" class="mini quiet" data-act="camstep" data-d="1">Next</button>
+    <a id="viewlink" target="_blank" rel="noopener noreferrer"></a>
+  </div>
+  <p class="fine">A public traffic or port camera near the site, not a camera inside any plant or office. Your browser fetches the picture straight from its source and asks again about every 45 seconds while this is open. A feed may be blocked outside its own country. Escape closes this; the arrow keys step through the cameras nearby.</p>
+</dialog>
+
+<script src="js/eye.js?v=20261223-1"></script>
 <script src="js/sound.js?v=20261222-6"></script>
 </body>
 </html>

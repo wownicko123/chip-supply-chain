@@ -3,14 +3,18 @@
    Three questions, three kinds of layer:
      where  demand by place: chip imports by country, and chip sales by billing region
      what   demand by market segment: listed companies added up by the market they mainly sell into
-     risk   supply: chip plants and trade lanes, and live earthquakes, storms and alerts near plants
+     risk   supply: chip plants and trade lanes; what could disrupt it (water, power, materials from few countries,
+            shipping chokepoints, export controls); and live earthquakes, storms and alerts near plants
 
    The page reads the same data files as the main page (data/*.json, rebuilt weekly by pipeline/fetch.py),
-   plus two optional ones, data/imports.json and data/demand.json. Nothing else is fetched except the four
-   live feeds, which the visitor's browser reads directly: USGS, NASA EONET, GDACS and Open-Meteo.
+   plus three optional ones: data/imports.json, data/demand.json and data/risk.json. Any of them, or any kind of
+   row in risk.json, may be missing: what cannot be drawn is switched off with a note. Nothing else is fetched
+   except what the visitor's browser reads directly: the four live feeds (USGS, NASA EONET, GDACS, Open-Meteo),
+   Open-Meteo's archive for rainfall, and the pictures of the public cameras listed in risk.json (for Singapore's,
+   the address of the current picture is first asked of data.gov.sg).
 
-   Test switches:  ?fixtures=1   read the live feeds from dev/fixtures/ instead of the network
-                   ?synthetic=1  read imports and demand from dev/ (made-up figures, flagged on the page)
+   Test switches:  ?fixtures=1   read the live feeds from dev/fixtures/ instead of the network, and show test pictures for cameras
+                   ?synthetic=1  read imports, demand and risk from dev/ (made-up figures, flagged on the page)
                    ?nogl=1       behave as if WebGL 2 were missing
 
    The view is kept in the address after the #, so a view can be shared and restored:
@@ -80,6 +84,19 @@ function away(lat, lon, bearing, d) {
   return [p2 / RAD, ((l2 / RAD + 540) % 360) - 180];
 }
 const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+/* Which way the second place lies from the first, as a compass word. */
+function toward(la1, lo1, la2, lo2) {
+  const y = Math.sin((lo2 - lo1) * RAD) * Math.cos(la2 * RAD), x = Math.cos(la1 * RAD) * Math.sin(la2 * RAD) - Math.sin(la1 * RAD) * Math.cos(la2 * RAD) * Math.cos((lo2 - lo1) * RAD);
+  return COMPASS[Math.round(((Math.atan2(y, x) / RAD + 360) % 360) / 45) % 8];
+}
+const kmText = d => d < .95 ? 'under 1 km' : d < 9.95 ? d.toFixed(1).replace(/\.0$/, '') + ' km' : fmt(d) + ' km';
+/* Days, as the data files write them: "2026-12-22". */
+const isDay = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}/.test(s);
+const dayMs = s => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
+const isoDay = t => new Date(t).toISOString().slice(0, 10);
+const dayName = s => +s.slice(8, 10) + ' ' + MON[+s.slice(5, 7) - 1] + ' ' + s.slice(0, 4);
+const dayShort = s => +s.slice(8, 10) + ' ' + MON[+s.slice(5, 7) - 1];
+const clockS = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 /* ---------- what the page knows before any data arrives ---------- */
 
@@ -98,6 +115,26 @@ const TWOBASES = { NLD: 'The Netherlands counts its monthly and its yearly figur
 /* Places that mostly pass chips on. Their imports say little about their own use. */
 const HUBS = { HKG: 'Hong Kong passes most of the chips it imports on to mainland China and elsewhere, so this is far more than it uses itself.',
   SGP: 'Singapore is a trading and assembly hub: much of what arrives is sent on, so this is more than it uses itself.' };
+
+/* Centre points for countries that only turn up as producers of a material, or as where one is imported from. They are kept
+   apart from PLACE so that the demand and trade layers go on showing exactly the countries they did. */
+const SPOT = {};
+('AFG Afghanistan 33.9 67.7|ALB Albania 41.2 20.2|DZA Algeria 28 1.7|AGO Angola -11.2 17.9|ARG Argentina -34 -64|ARM Armenia 40.1 45|AUS Australia -25 134|AZE Azerbaijan 40.1 47.6|BHR Bahrain 26 50.5|' +
+  'BGD Bangladesh 23.7 90.4|BLR Belarus 53.7 28|BEL Belgium 50.6 4.6|BOL Bolivia -16.3 -63.6|BIH Bosnia and Herzegovina 43.9 17.7|BWA Botswana -22.3 24.7|BRA Brazil -10 -52|BRN Brunei 4.5 114.7|BGR Bulgaria 42.7 25.5|' +
+  'BFA Burkina Faso 12.2 -1.6|BDI Burundi -3.4 29.9|KHM Cambodia 12.6 105|CMR Cameroon 5.7 12.7|CAN Canada 56 -106|CHL Chile -33 -71|COL Colombia 4.6 -74.1|COD DR Congo -4 21.8|COG Congo -0.7 15.2|CIV Ivory Coast 7.5 -5.5|' +
+  'HRV Croatia 45.1 15.5|CUB Cuba 21.5 -78|CYP Cyprus 35 33|CZE Czechia 49.8 15.5|DNK Denmark 56 9.5|DOM Dominican Republic 18.7 -70.2|ECU Ecuador -1.8 -78.2|EGY Egypt 26.8 30.8|ERI Eritrea 15.2 39.8|EST Estonia 58.6 25|' +
+  'ETH Ethiopia 9.1 40.5|EUU European Union 50.85 4.35|FIN Finland 62 26|GAB Gabon -0.8 11.6|GEO Georgia 42.3 43.4|GHA Ghana 7.9 -1|GRC Greece 39.1 22|GTM Guatemala 15.5 -90.3|GIN Guinea 10.4 -10.9|GUY Guyana 5 -59|' +
+  'HND Honduras 15 -86.5|HUN Hungary 47.2 19.4|ISL Iceland 64.9 -18.6|IDN Indonesia -2 118|IRN Iran 32.4 53.7|IRQ Iraq 33.2 43.7|JAM Jamaica 18.1 -77.3|JOR Jordan 31.2 36.5|KAZ Kazakhstan 48 67|KEN Kenya 0.2 37.9|' +
+  'KWT Kuwait 29.3 47.6|KGZ Kyrgyzstan 41.2 74.8|LAO Laos 19.9 102.5|LVA Latvia 56.9 24.6|LBR Liberia 6.4 -9.4|LBY Libya 27 17|LTU Lithuania 55.3 23.9|LUX Luxembourg 49.8 6.1|MDG Madagascar -19 46.7|MWI Malawi -13.3 34.3|' +
+  'MLI Mali 17.6 -4|MRT Mauritania 20.3 -10.3|MNG Mongolia 46.9 103.8|MAR Morocco 31.8 -7.1|MOZ Mozambique -18.7 35.5|MMR Myanmar 21.9 96|NAM Namibia -22.6 17.1|NCL New Caledonia -21.3 165.5|NZL New Zealand -41 174|' +
+  'NER Niger 17.6 8.1|NGA Nigeria 9.1 8.7|PRK North Korea 40.3 127.4|MKD North Macedonia 41.6 21.7|NOR Norway 61 9|OMN Oman 21 57|PAK Pakistan 30.4 69.3|PAN Panama 8.5 -80.1|PNG Papua New Guinea -6.3 145|' +
+  'PRY Paraguay -23.4 -58.4|PER Peru -9.2 -75|POL Poland 52 19.4|PRT Portugal 39.6 -8|QAT Qatar 25.3 51.2|ROU Romania 46 25|RUS Russia 58 70|RWA Rwanda -1.9 29.9|SAU Saudi Arabia 24 45|SEN Senegal 14.5 -14.5|' +
+  'SRB Serbia 44 20.9|SLE Sierra Leone 8.5 -11.8|SVK Slovakia 48.7 19.5|SVN Slovenia 46.1 14.8|ZAF South Africa -29 25|ESP Spain 40.2 -3.6|LKA Sri Lanka 7.9 80.7|SDN Sudan 15 30|SUR Suriname 4 -56|SWE Sweden 60 15.5|' +
+  'CHE Switzerland 46.8 8.2|TJK Tajikistan 38.9 71|TZA Tanzania -6.4 34.9|TGO Togo 8.6 0.8|TTO Trinidad and Tobago 10.4 -61.3|TUN Tunisia 34 9.5|TUR Turkey 39 35|TKM Turkmenistan 39 59.6|UGA Uganda 1.4 32.3|' +
+  'UKR Ukraine 49 32|ARE United Arab Emirates 24 54|URY Uruguay -32.5 -55.8|UZB Uzbekistan 41.4 64.6|VEN Venezuela 7 -66|ZMB Zambia -13.5 27.8|ZWE Zimbabwe -19 29.9')
+  .split('|').forEach(s => { const a = s.split(' '), n = a.length; SPOT[a[0]] = { name: a.slice(1, n - 2).join(' '), lat: +a[n - 2], lon: +a[n - 1] }; });
+const spotOf = c => PLACE[c] || SPOT[c] || null;
+const spotName = c => { const p = spotOf(c); return p ? p.name : c; };
 
 /* The four billing regions of the industry's own sales count, and where their read-out sits on the globe (in open sea). */
 const REGIONS = [
@@ -144,17 +181,25 @@ const LAYERS = [
   { id: 'plants', group: 'supply', name: 'Chip plants', on: true },
   { id: 'lanes', group: 'supply', name: 'Trade lanes', on: false },
   { id: 'exporters', group: 'supply', name: 'Exporters', on: false },
+  { id: 'water', group: 'risk', name: 'Water: reservoirs and rainfall', on: true },
+  { id: 'power', group: 'risk', name: 'Power reserve', on: true },
+  { id: 'chokes', group: 'risk', name: 'Shipping chokepoints', on: true },
+  { id: 'controls', group: 'risk', name: 'Export controls', on: false },
+  { id: 'materials', group: 'risk', name: 'A material: who produces it, who imports it', on: false },
   { id: 'quakes', group: 'live', name: 'Earthquakes', src: 'USGS', on: true },
   { id: 'events', group: 'live', name: 'Storms, fires and volcanoes', src: 'NASA EONET', on: true },
   { id: 'alerts', group: 'live', name: 'Disaster alerts', src: 'GDACS', on: true },
-  { id: 'weather', group: 'live', name: 'Weather at the main plant clusters', src: 'Open-Meteo', on: false }];
+  { id: 'weather', group: 'live', name: 'Weather at the main plant clusters', src: 'Open-Meteo', on: false },
+  { id: 'cams', group: 'live', name: 'Public cameras near sites', on: true }];
 const LIVE = ['quakes', 'events', 'alerts', 'weather'];
+/* Showing a material uses the country markers and the lanes, so it takes the place of these while it is on. */
+const LENS = ['imports', 'shade', 'regions', 'lanes', 'exporters'];
 
 /* Camera presets: the point the camera hovers over, and how many degrees either side of it should fit in the free space. */
 const VIEWS = [['asia', 'East Asia', { lat: 19, lng: 113, span: 37 }], ['pacific', 'Pacific', { lat: 30, lng: 177, span: 62 }], ['europe', 'Europe', { lat: 49, lng: 9, span: 22 }], ['americas', 'Americas', { lat: 24, lng: -96, span: 40 }]];
 
 /* ---------- state ---------- */
-const S = { m: 0, area: '', on: new Set(LAYERS.filter(l => l.on).map(l => l.id)), good: '8542', seg: '', sel: null, tab: 'demand', sort: 'change', pov: { lat: VIEWS[0][2].lat, lng: VIEWS[0][2].lng, altitude: 1.6 } };
+const S = { m: 0, area: '', on: new Set(LAYERS.filter(l => l.on).map(l => l.id)), good: '8542', seg: '', mat: '', cam: '', sel: null, tab: 'demand', sort: 'change', pov: { lat: VIEWS[0][2].lat, lng: VIEWS[0][2].lng, altitude: 1.6 } };
 let END = 0, START = 2012 * 12, Q0 = 2009, NQ = 0, TW0 = 0, TWN = 0;
 const SER = new Map(), MEM = new Map(), FLOWYEARS = {};
 let FLOWS = [], GOODS = {}, EST = [], FABS = [], WORLD = null;
@@ -193,12 +238,12 @@ function chain(L) {
 
 /* ---------- reading the data files ---------- */
 const maybe = u => fetch(u).then(r => r.ok ? r.json() : null).catch(() => null);
-const fileOf = n => (SYNTHETIC && (n === 'imports' || n === 'demand') ? 'dev/' : 'data/') + n + '.json';
+const fileOf = n => (SYNTHETIC && (n === 'imports' || n === 'demand' || n === 'risk') ? 'dev/' : 'data/') + n + '.json';
 const rows = (d, k) => Array.isArray(d) ? d.filter(x => x && x.k === k) : [];
 const infoOf = d => rows(d, 'info')[0] || {};
 const num = v => typeof v === 'number' && isFinite(v);
 
-function ingest(co, tw, mk, fl, fb, ip, dm, topo) {
+function ingest(co, tw, mk, fl, fb, ip, dm, rk, topo) {
   const ends = [];
   for (const o of rows(mk, 'series')) if (Array.isArray(o.v) && o.start) { SER.set(o.id, { id: o.id, name: o.name, unit: o.unit, i0: mi(o.start), v: o.v }); ends.push(mi(o.start) + o.v.length - 1); }
 
@@ -240,6 +285,7 @@ function ingest(co, tw, mk, fl, fb, ip, dm, topo) {
   readImports(ip);
   readDemand(dm);
   if (topo && topo.objects && topo.objects.countries && topo.arcs && topo.transform) { try { WORLD = shapes(topo); } catch (e) { WORLD = null; } }
+  try { readRisk(rk); } catch (e) { if (window.console) console.warn('Live globe: could not read the disruption file', e); }
 
   if (!ends.length) return false;
   const now = new Date();
@@ -442,6 +488,137 @@ function flowMax(g) {
   return FMAX[g];
 }
 
+/* ---------- what could disrupt supply: the standing figures ---------- */
+/* data/risk.json is optional, and so is every kind of row in it. Each row is checked as it is read and left out if it cannot
+   be used, so one bad row does not break a layer. Text from the file is always escaped before it is shown.
+     cam        a public camera near a site: a still (img), a stream (mjpeg) or a link out only (page)
+     reservoir  how full a reservoir is, in percent           water    another water level, in its own unit
+     power      a grid's spare generating capacity, in percent
+     material   who produces a material, as shares of world production
+     mflow      where chip-making countries import that material's customs group from, $bn
+     choke      a shipping chokepoint                         control  an export control, by the date it took effect */
+const RISK = { ok: false, synthetic: false, info: {}, asof: '', cams: [], cam: new Map(), groups: [], water: new Map(), power: [], mats: [], mat: new Map(), chokes: [], choke: new Map(), controls: [] };
+const TODAY = isoDay(Date.now());
+/* The lines the disruption watch draws: a reservoir under 40% full, or down more than 10 points in a month; under 60% of the usual rain;
+   three countries producing over 80% of a material that also has an export control in force; under 10% of power in reserve. */
+const LOW = 40, FALL = 10, DRY = 60, TOP3 = 80, RESERVE = 10;
+/* A reading older than this many days is still listed with its date, but is not put on the watch as if it were today's. */
+const STALE = 45, recent = day => (Date.now() - dayMs(day)) / 864e5 <= STALE;
+
+/* Which country a point is in. City states are too small for the outline map, which gives their ground to a neighbour, so a point within
+   25 km of the marker of a country that has no outline is taken to be there. Otherwise the outline map decides, and failing that the
+   nearest chip plant or country marker. */
+function inRing(ring, x, y) { let inside = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const a = ring[i], b = ring[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside; } return inside; }
+function countryAt(lat, lon) {
+  if (WORLD) for (const c of Object.keys(PLACE)) if (!WORLD[c] && km(lat, lon, PLACE[c].lat, PLACE[c].lon) < 25) return c;
+  if (WORLD) for (const id of Object.keys(WORLD)) for (const poly of WORLD[id].geometry.coordinates) if (poly.length && inRing(poly[0], lon, lat) && !poly.slice(1).some(h => inRing(h, lon, lat))) return id;
+  let best = '', d0 = 40;
+  for (const p of FABS) { if (!p.iso || Math.abs(p.lat - lat) > .5) continue; const d = km(lat, lon, p.lat, p.lon); if (d < d0) { d0 = d; best = p.iso; } }
+  if (best) return best;
+  d0 = 60;
+  for (const c of Object.keys(PLACE)) { const d = km(lat, lon, PLACE[c].lat, PLACE[c].lon); if (d < d0) { d0 = d; best = c; } }
+  return best;
+}
+const cleanHist = h => (Array.isArray(h) ? h : []).filter(p => Array.isArray(p) && isDay(p[0]) && num(p[1])).map(p => [p[0].slice(0, 10), p[1]]).sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+/* The reading nearest to thirty days before a day, if the file has one within a week of that. */
+function histBack(h, day, days = 30) { const want = dayMs(day) - days * 864e5; let best = null, d0 = 7.5 * 864e5; for (const p of h) { const d = Math.abs(dayMs(p[0]) - want); if (d < d0) { d0 = d; best = p; } } return best; }
+
+function readRisk(d) {
+  const info = infoOf(d), text = (v, n = 500) => typeof v === 'string' ? v.trim().slice(0, n) : '', key = v => /^[\w.:-]{1,60}$/.test(String(v == null ? '' : v)) ? String(v) : '';
+  const named = info.sources && typeof info.sources === 'object' ? info.sources : {}, src = (r, kind) => text(r.src, 300) || text(named[kind], 300), iso = v => /^[A-Z]{3}$/.test(v || '') ? v : v === 'EU' ? 'EUU' : '';
+  const lump = p => !p.c || /^(OTH|ROW|WLD|XXX|ZZZ)$/.test(p.c) || /^(other|rest of|all other)/i.test(p.name);      // "other countries" is not a producer
+  RISK.info = info; RISK.synthetic = !!info.synthetic; RISK.asof = isDay(info.asof) ? info.asof.slice(0, 10) : '';
+
+  for (const r of rows(d, 'cam')) {
+    const id = key(r.id); if (!id || RISK.cam.has(id) || !okPlace(r.lat, r.lon)) continue;
+    const live = r.live === 'sg' ? 'sg' : '', url = safeUrl(r.url), page = safeUrl(r.page);
+    const kind = live ? 'img' : (r.kind === 'img' || r.kind === 'mjpeg') && url ? r.kind : 'page';     // a picture that is not on a secure address can only be linked to
+    if (kind === 'page' && !page) continue;                                                             // nothing to show and nowhere to send the visitor
+    const c = { id, name: text(r.name, 120) || 'Camera', place: text(r.place, 80), lat: r.lat, lon: r.lon, kind, url, page, src: text(r.src, 160), live, iso: iso(r.c) || countryAt(r.lat, r.lon) };
+    RISK.cams.push(c); RISK.cam.set(id, c);
+  }
+  /* cameras within 25 km of each other share one marker on the globe, named after the place most of them give */
+  for (const c of RISK.cams) { let g = RISK.groups.find(x => km(x.lat, x.lon, c.lat, c.lon) < 25); if (!g) RISK.groups.push(g = { id: c.id, lat: c.lat, lon: c.lon, cams: [] }); g.cams.push(c); c.group = g; }
+  const names = {};
+  for (const g of RISK.groups) {
+    const n = {}; for (const c of g.cams) if (c.place) n[c.place] = (n[c.place] || 0) + 1;
+    g.name = Object.keys(n).sort((a, b) => n[b] - n[a] || (a < b ? -1 : 1))[0] || g.cams[0].name; names[g.name] = (names[g.name] || 0) + 1;
+    g.lat = g.cams.reduce((t, c) => t + c.lat, 0) / g.cams.length; g.lon = g.cams.reduce((t, c) => t + c.lon, 0) / g.cams.length;
+  }
+  for (const g of RISK.groups) if (names[g.name] > 1) g.name += ': ' + g.cams[0].name;       // two groups in one town are told apart by a camera's own name
+
+  const level = (r, kind, v, unit) => {
+    const id = key(r.id), hist = cleanHist(r.hist); let at = isDay(r.at) ? r.at.slice(0, 10) : '';
+    if (!num(v) && hist.length) { v = hist[hist.length - 1][1]; at = hist[hist.length - 1][0]; }      // no reading today: the newest one in its history stands
+    if (!id || RISK.water.has(id) || !okPlace(r.lat, r.lon) || !num(v) || !at) return;
+    RISK.water.set(id, { id, kind, name: text(r.name, 120) || id, serves: text(r.serves, 160), lat: r.lat, lon: r.lon, v, unit, at, hist, src: src(r, kind), iso: iso(r.c) || countryAt(r.lat, r.lon) });
+  };
+  for (const r of rows(d, 'reservoir')) level(r, 'reservoir', r.pct, '%');
+  for (const r of rows(d, 'water')) level(r, 'water', r.value, text(r.unit, 60));
+  for (const r of rows(d, 'power')) {
+    const c = iso(r.c), hist = cleanHist(r.hist); let v = r.reserve_pct, at = isDay(r.at) ? r.at.slice(0, 10) : '';
+    if (!num(v) && hist.length) { v = hist[hist.length - 1][1]; at = hist[hist.length - 1][0]; }
+    if (!c || !num(v) || !at || RISK.power.some(p => p.id === c)) continue;
+    RISK.power.push({ id: c, kind: 'power', name: text(r.name, 120) || spotName(c) + ' grid', v, unit: '%', at, hist, src: src(r, 'power') });
+  }
+
+  for (const r of rows(d, 'material')) {
+    const id = key(r.id); if (!id || RISK.mat.has(id)) continue;
+    const P = (Array.isArray(r.producers) ? r.producers : []).filter(p => p && num(p.share) && p.share > 0).map(p => ({ c: iso(p.c), name: text(p.name, 80) || spotName(iso(p.c)) || 'Not named', share: p.share })).sort((a, b) => b.share - a.share);
+    if (!P.length) continue;
+    const top = P.filter(p => !lump(p)).slice(0, 3), pr = r.price && typeof r.price === 'object' ? r.price : {}, pts = (Array.isArray(pr.pts) ? pr.pts : []).filter(p => Array.isArray(p) && p[0] != null && num(p[1]));
+    const m = { id, name: text(r.name, 80) || id, why: text(r.why, 700), hs: text(String(r.hs == null ? '' : r.hs), 20), y: num(r.y) ? r.y : null, producers: P, top, top3: num(r.top3) ? r.top3 : top.length ? top.reduce((t, p) => t + p.share, 0) : null,
+      src: text(r.src, 300), flowSrc: text(named.mflow, 300), price: pts.length >= 2 ? { unit: text(pr.unit, 90), pts: pts.map(p => [String(p[0]), p[1]]) } : null, flows: [], lines: [], tot: new Map(), fy: null, fmax: 1 };
+    RISK.mats.push(m); RISK.mat.set(id, m);
+  }
+  /* imports of each material's customs group, as the importing countries reported them: only the newest year in the file is kept */
+  const flows = rows(d, 'mflow').filter(r => RISK.mat.has(key(r.id)) && num(r.y) && num(r.v) && r.v > 0 && iso(r.d) && iso(r.o));
+  for (const r of flows) { const m = RISK.mat.get(key(r.id)); if (m.fy == null || r.y > m.fy) m.fy = r.y; }
+  for (const r of flows) { const m = RISK.mat.get(key(r.id)); if (r.y !== m.fy) continue; if (r.o === 'WLD') m.tot.set(iso(r.d), r.v); else if (r.o !== r.d) m.flows.push({ o: iso(r.o), d: iso(r.d), v: r.v }); }
+  for (const m of RISK.mats) { m.flows.sort((a, b) => b.v - a.v); m.lines = m.flows.filter(f => spotOf(f.o) && spotOf(f.d)); m.fmax = Math.max(1e-9, ...m.lines.map(f => f.v)); }
+
+  for (const r of rows(d, 'choke')) {
+    const id = key(r.id); if (!id || RISK.choke.has(id) || !okPlace(r.lat, r.lon)) continue;
+    const c = { id, name: text(r.name, 100) || id, lat: r.lat, lon: r.lon, why: text(r.why, 700), src: text(r.src, 300) };
+    RISK.chokes.push(c); RISK.choke.set(id, c);
+  }
+  for (const r of rows(d, 'control')) {
+    const c = iso(r.c); if (!isDay(r.date) || !c || !text(r.what)) continue;
+    RISK.controls.push({ date: r.date.slice(0, 10), end: isDay(r.end) ? r.end.slice(0, 10) : '', c, material: key(r.material), what: text(r.what, 500), src: text(r.src, 300) });
+  }
+  RISK.controls.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  RISK.ok = RISK.cams.length + RISK.water.size + RISK.power.length + RISK.mats.length + RISK.chokes.length + RISK.controls.length > 0;
+  S.mat = firstMat();
+}
+const firstMat = () => RISK.mat.has('helium') ? 'helium' : RISK.mats[0] ? RISK.mats[0].id : '';      // helium first: the one asked about most
+
+/* A water level or a power reserve for the month in view: the latest reading at now, otherwise the last reading dated in that month.
+   `step` is the change on the reading nearest to thirty days earlier, where the file has one. */
+function readingOf(w, i = S.m) {
+  let v = w.v, at = w.at;
+  if (i < END) { const pre = im(i); let p = null; for (const x of w.hist) if (x[0].slice(0, 7) === pre) p = x; if (!p) return null; v = p[1]; at = p[0]; }
+  const back = histBack(w.hist, at);
+  return { v, at, was: back ? back[1] : null, wasAt: back ? back[0] : '', step: back ? v - back[1] : null };
+}
+/* Whether a reservoir is past one of its lines, and how far past: 0 is on the line, 1 is empty. */
+function lowWater(w, x) {
+  if (w.kind !== 'reservoir' || !x) return null;
+  const low = x.v < LOW, fall = x.step != null && -x.step > FALL;
+  return low || fall ? { low, fall, depth: Math.max(low ? (LOW - x.v) / LOW : 0, fall ? Math.min(1, (-x.step - FALL) / 30) : 0) } : null;
+}
+/* An export control counts from the day it took effect. At now that is judged by today's date; for a past month, by the month. */
+const inForce = (k, i = S.m) => (i >= END ? k.date <= TODAY : mi(k.date) <= i) && !(k.end && (i >= END ? k.end <= TODAY : mi(k.end) < i));
+const controlsOn = (id, i = S.m) => RISK.controls.filter(k => k.material === id && inForce(k, i));
+const matOn = () => S.on.has('materials') ? RISK.mat.get(S.mat) || null : null;
+const share = v => (v < 9.95 || (v > 99 && v < 100) ? v.toFixed(1).replace(/\.0$/, '') : v.toFixed(0)) + '%';
+const points = v => { const a = Math.abs(v), t = a < 9.95 ? a.toFixed(1).replace(/\.0$/, '') : a.toFixed(0); return t + (t === '1' ? ' point' : ' points'); };
+/* A source as the file gives it: a name, an address, or both. An address becomes a link that shows only its site. */
+function srcParts(s) { s = String(s || ''); const m = s.match(/https:\/\/[^\s)]+/), url = m ? safeUrl(m[0]) : '', name = s.replace(/\s*\(?https?:\/\/[^\s)]+\)?/g, '').trim(); return { url, name, host: url ? new URL(url).hostname.replace(/^www\./, '') : '' }; }
+const srcText = s => { const p = srcParts(s); return p.name || p.host; };
+function srcHTML(s) { const p = srcParts(s); return p.url ? `${p.name ? esc(p.name) + ' (' : ''}<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.host)}</a>${p.name ? ')' : ''}` : esc(p.name); }
+/* The plant cluster whose centre is nearest to a place, within so many kilometres. */
+function clusterNear(lat, lon, R) { let best = null, d0 = R; for (const c of clustersBy(realYear)) { const d = km(lat, lon, c.lat, c.lon); if (d <= d0) { d0 = d; best = c; } } return best; }
+
 /* ---------- live risk: four feeds read by the visitor's browser ---------- */
 /* Each feed keeps what it last read. A feed that fails is marked "not reachable" and tried again sooner;
    nothing else on the page depends on it. Text from the feeds is always escaped before it is shown. */
@@ -453,7 +630,8 @@ const FEED = {
 for (const k of LIVE) Object.assign(FEED[k], { at: 0, tried: 0, ok: null, busy: false, data: [], pick: 0, via: '' });
 const FEEDS_AT = { quakes: ['https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_week.geojson', 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson'],
   events: ['https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit=200'] };
-const FIXTURE = { quakes: ['dev/fixtures/usgs_4.5_week.json', 'dev/fixtures/usgs_2.5_day.json'], events: ['dev/fixtures/eonet.json'], alerts: ['dev/fixtures/gdacs.json'], weather: ['dev/fixtures/open-meteo.json'] };
+const FIXTURE = { quakes: ['dev/fixtures/usgs_4.5_week.json', 'dev/fixtures/usgs_2.5_day.json'], events: ['dev/fixtures/eonet.json'], alerts: ['dev/fixtures/gdacs.json'], weather: ['dev/fixtures/open-meteo.json'],
+  rain: ['dev/fixtures/open-meteo-archive.json'], sg: ['dev/fixtures/sg-traffic-images.json'] };
 /* GDACS: its list answers differ by address, and one of them has refused a comma-separated list of types.
    These are tried in turn until one answers with a list of events; the one that worked is tried first next time. */
 function gdacsAddresses() {
@@ -659,6 +837,8 @@ function tick() {
   if (document.visibilityState !== 'visible') return;
   const now = Date.now();
   for (const id of LIVE) { const f = FEED[id]; if (S.on.has(id) && !f.busy && now - f.tried >= (f.ok === false ? Math.min(f.every, 120e3) : f.every)) refresh(id); }
+  /* rainfall: once a visit while the water layer is on; after a failure it is tried twice more, five minutes apart */
+  if (S.on.has('water') && FABS.length && RAIN.ok !== true && !RAIN.busy && RAIN.fails < 3 && now - RAIN.tried >= (RAIN.ok === false ? 300e3 : 0)) readRain();
 }
 function feedLine(id) {
   const f = FEED[id];
@@ -666,6 +846,323 @@ function feedLine(id) {
   if (f.ok === null) return f.name + (f.busy ? ', reading' : ', waiting');
   if (f.ok === false) return f.name + ' not reachable' + (f.at ? `, showing ${clock(f.at)}` : '');
   return `${f.name}, updated ${clock(f.at)}`;
+}
+
+/* ---------- rainfall at the main plant clusters ---------- */
+/* Chip plants use very large amounts of ultra-pure water, so a dry spell near a cluster matters. Once a visit, and only while the
+   water layer is on, the browser asks Open-Meteo's archive for five years and a season of daily rain at the largest clusters, in one
+   call. From that it works out the rain over the newest 90 days against the average for the same 90 days in each of the five years
+   before. The answer is kept for the rest of the session. The archive is a weather model's reconstruction, not a rain gauge. */
+const RAINDAYS = 90, RAINYEARS = 5, RAINFLOOR = 20;       // where under 20 mm usually falls in those days, a percentage would mean nothing
+const RAIN = { ok: null, at: 0, tried: 0, fails: 0, busy: false, cached: false, rows: [] };
+function rainAddress(spots) {
+  const end = new Date(Date.now() - 2 * 864e5), start = new Date(Date.UTC(end.getUTCFullYear() - RAINYEARS, end.getUTCMonth(), end.getUTCDate()) - (RAINDAYS + 10) * 864e5);
+  return 'https://archive-api.open-meteo.com/v1/archive?latitude=' + spots.map(c => c.lat.toFixed(2)).join(',') + '&longitude=' + spots.map(c => c.lon.toFixed(2)).join(',') + '&start_date=' + isoDay(start) + '&end_date=' + isoDay(end) + '&daily=precipitation_sum';
+}
+/* Open-Meteo's archive: one object per place asked for (or a single object for one place), each {latitude, longitude, daily{time[YYYY-MM-DD], precipitation_sum[mm or null]}, daily_units}.
+   Answers come back in the order asked, for the service's own grid points; that order is trusted only where the point is near the cluster.
+   The newest days are often still empty, so each place is read up to its own newest day that has a figure. */
+function parseRain(j, spots) {
+  const arr = Array.isArray(j) ? j : j && typeof j === 'object' ? [j] : [], out = [], taken = new Set();
+  arr.forEach((r, k) => {
+    const d = r && r.daily, T = d && d.time, V = d && d.precipitation_sum;
+    if (!Array.isArray(T) || !Array.isArray(V) || T.length !== V.length) return;
+    const here = okPlace(r.latitude, r.longitude);
+    let spot = arr.length === spots.length && (!here || km(r.latitude, r.longitude, spots[k].lat, spots[k].lon) < 80) ? spots[k] : null;
+    if (!spot && here) { let d0 = 80; for (const s of spots) { const x = km(r.latitude, r.longitude, s.lat, s.lon); if (x < d0 && !taken.has(s.key)) { d0 = x; spot = s; } } }
+    if (!spot || taken.has(spot.key)) return;
+    const by = new Map(); let last = '';
+    T.forEach((t, n) => { if (isDay(t) && num(V[n]) && V[n] >= 0) { by.set(t.slice(0, 10), V[n]); if (t > last) last = t.slice(0, 10); } });
+    if (!last) return;
+    /* the 90 days up to `last`, moved back so many years; a window with more than a tenth of its days missing is not used */
+    const win = back => { let sum = 0, n = 0; for (let a = 0; a < RAINDAYS; a++) { const t = new Date(dayMs(last) - a * 864e5), v = by.get(isoDay(Date.UTC(t.getUTCFullYear() - back, t.getUTCMonth(), t.getUTCDate()))); if (v != null) { sum += v; n++; } } return n >= RAINDAYS * .9 ? sum * RAINDAYS / n : null; };
+    const now = win(0), past = []; for (let b = 1; b <= RAINYEARS; b++) { const v = win(b); if (v != null) past.push(v); }
+    if (now == null) return;
+    const usual = past.length >= 3 ? past.reduce((a, b) => a + b, 0) / past.length : null;
+    taken.add(spot.key);
+    out.push({ spot, to: last, mm: now, usual, years: past.length, pct: usual != null && usual >= RAINFLOOR ? now / usual * 100 : null });
+  });
+  return out;
+}
+const rainWord = p => p < DRY ? 'much drier than usual' : p < 85 ? 'drier than usual' : p <= 115 ? 'about normal' : p <= 150 ? 'wetter than usual' : 'much wetter than usual';
+const rainKey = spots => (FIXTURES ? 'test|' : '') + TODAY + '|' + spots.map(s => s.key).join();
+function readRain() {
+  const spots = weatherSpots(); if (RAIN.busy || !spots.length) return;
+  const keep = got => { RAIN.rows = got.sort((a, b) => b.spot.sum - a.spot.sum); RAIN.ok = true; };
+  if (RAIN.ok === null) try {       // already read earlier in this session?
+    const c = JSON.parse(sessionStorage.getItem('eye.rain') || 'null'), by = new Map(spots.map(s => [s.key, s]));
+    const had = c && c.key === rainKey(spots) && Array.isArray(c.rows) ? c.rows.filter(r => r && by.has(r.k) && num(r.mm) && isDay(r.to)).map(r => ({ spot: by.get(r.k), to: r.to, mm: r.mm, usual: num(r.usual) ? r.usual : null, years: r.years | 0, pct: num(r.pct) ? r.pct : null })) : [];
+    if (had.length) { keep(had); RAIN.at = +c.at || Date.now(); RAIN.cached = true; return render(); }
+  } catch (e) { /* storage may be refused: read it afresh */ }
+  RAIN.busy = true; RAIN.tried = Date.now();
+  getJson(FIXTURES ? FIXTURE.rain[0] : rainAddress(spots), 45000).then(j => {
+    const got = parseRain(j, spots); if (!got.length) throw new Error('shape');
+    keep(got); RAIN.at = Date.now();
+    try { sessionStorage.setItem('eye.rain', JSON.stringify({ key: rainKey(spots), at: RAIN.at, rows: got.map(r => ({ k: r.spot.key, to: r.to, mm: r.mm, usual: r.usual, years: r.years, pct: r.pct })) })); } catch (e) { /* not kept, then */ }
+  }).catch(() => { RAIN.ok = false; RAIN.fails++; }).then(() => { RAIN.busy = false; render(); });
+  render();
+}
+const rainLine = () => !S.on.has('water') ? '' : RAIN.ok ? `rainfall from Open-Meteo, read ${clock(RAIN.at)}` : RAIN.busy ? 'reading rainfall' : RAIN.ok === false ? 'rainfall not reachable' : '';
+const rainAt = key => isNow() && S.on.has('water') ? RAIN.rows.find(r => r.spot.key === key) || null : null;
+
+/* ---------- the disruption watch ---------- */
+/* One list of everything that is past its line right now: the live alerts, and the standing conditions whose lines are set beside LOW
+   above. Each item carries `depth`, how far past its line it is, from 0 (on the line) to 1 (as far as it can go): an empty reservoir,
+   no rain at all, no power in reserve, three countries producing everything, an event on top of a plant.
+   What moves from day to day (events, power, water, rain) comes first, ranked by depth times the chip-making capacity at stake: the
+   wafers a month at the plants within an event's reach, within 60 km of a reservoir, in a dry cluster, or in the country of a thin grid
+   (a plant that states no capacity counts as MISSING_CAP). So a marginal event beside a great many plants and a grave one beside a
+   few are weighed against each other. Materials follow, most concentrated first: their figures change once a year, so they would
+   otherwise sit at the top for good. The list exists for now only. */
+function stake(test) { let n = 0, sum = 0; for (const p of plantsBy(realYear)) if (test(p)) { n++; sum += p.cap > 0 ? +p.cap : MISSING_CAP; } return { n, sum }; }
+let WATCH = [];
+const fmt1 = v => Math.abs(v) >= 1000 ? v.toLocaleString('en-GB', { maximumFractionDigits: 1 }) : String(+v.toFixed(1));
+const stepWords = (x, unit) => x.step == null ? '' : Math.abs(x.step) < .05 ? 'unchanged on a month earlier' : `${x.step < 0 ? 'down' : 'up'} ${unit === '%' ? points(x.step) : fmt1(Math.abs(x.step)) + (unit ? ' ' + unit.replace(/ (above|below|over|at) .*$/, '') : '')} on a month earlier`;
+function watchList() {
+  if (!isNow()) return [];
+  const out = [];
+  for (const e of ALERTS) {
+    const x = e.x, depth = x.R ? clamp(1 - Math.hypot(x.nearest.km, e.kind === 'quake' ? e.depth || 0 : 0) / x.R, 0, 1) : e.kind === 'wind' ? clamp((e.w.gust - 90) / 90, 0, 1) : .5;
+    out.push({ k: 'e.' + e.id, e, depth, weight: x.weight });
+  }
+  for (const w of RISK.water.values()) {
+    const x = readingOf(w), f = lowWater(w, x); if (!f || !recent(x.at)) continue;
+    const how = [f.low ? `under ${LOW}%` : '', f.fall ? `down ${points(x.step)} in a month` : x.step != null && f.low ? stepWords(x, '%') : ''].filter(Boolean).join(', ');
+    const at = stake(p => Math.abs(p.lat - w.lat) < .6 && km(w.lat, w.lon, p.lat, p.lon) <= 60);
+    out.push({ k: 'w.' + w.id, icon: 'water', depth: f.depth, weight: at.sum, title: `${w.name}: ${x.v.toFixed(0)}% full`, brief: `${how} (${dayShort(x.at)})`,
+      line: `${cap1(how)}.${w.serves ? ` Serves ${w.serves}.` : ''} ${at.n ? cap1(plural(at.n, 'chip plant')) : 'No chip plant'} within 60 km.`, small: [dayName(x.at), srcText(w.src)].filter(Boolean).join(' · ') });
+  }
+  for (const r of S.on.has('water') ? RAIN.rows : []) {
+    if (r.pct == null || r.pct >= DRY || !recent(r.to)) continue;
+    const says = `${fmt(r.mm)} mm in the ${RAINDAYS} days to ${dayName(r.to)}, against ${fmt(r.usual)} mm on average for the same days in the ${r.years} years before`;
+    out.push({ k: 'p.' + r.spot.key, icon: 'drought', depth: (DRY - r.pct) / DRY, weight: r.spot.sum, title: `${r.spot.name}: ${r.pct.toFixed(0)}% of its usual rain`, brief: says,
+      line: `${cap1(says)}. ${plural(r.spot.points.length, 'chip plant')} in this cluster.`, small: 'Open-Meteo archive, read ' + clock(RAIN.at) });
+  }
+  for (const m of RISK.mats) {
+    const K = controlsOn(m.id); if (m.top3 == null || m.top3 <= TOP3 || !K.length) continue;
+    const last = K[K.length - 1], held = K.length === 1 ? 'an export control on it is in force' : K.length + ' export controls on it are in force';
+    out.push({ k: 'm.' + m.id, icon: 'material', slow: 1, depth: clamp((m.top3 - TOP3) / (100 - TOP3), 0, 1), title: `${m.name}: ${share(m.top3)} from three countries`, brief: `and ${held}${m.y ? ' (production in ' + m.y + ')' : ''}`,
+      line: `${m.top.length ? cap1(list(m.top.map(p => the(p.name)))) : 'Its three largest producers'} made ${share(m.top3)} of the world's supply${m.y ? ' in ' + m.y : ''}, and ${held}, the latest from ${dayName(last.date)} (${spotName(last.c)}).`,
+      small: [m.y ? 'Production in ' + m.y : '', srcText(m.src)].filter(Boolean).join(' · ') });
+  }
+  for (const g of RISK.power) {
+    const x = readingOf(g); if (!x || x.v >= RESERVE || !recent(x.at)) continue;
+    const at = stake(p => p.iso === g.id);
+    out.push({ k: 'g.' + g.id, icon: 'power', depth: clamp((RESERVE - x.v) / RESERVE, 0, 1), weight: at.sum, title: `${g.name}: ${x.v.toFixed(1)}% of power in reserve`, brief: `under ${RESERVE}% (${dayShort(x.at)})`,
+      line: `Under ${RESERVE}%: little spare generating capacity to cover a power station failing or a jump in demand.${x.step != null ? ' ' + cap1(stepWords(x, '%')) + '.' : ''}${at.n ? ` ${cap1(plural(at.n, 'chip plant'))} in ${the(spotName(g.id))}.` : ''}`, small: [dayName(x.at), srcText(g.src)].filter(Boolean).join(' · ') });
+  }
+  for (const o of out) o.score = o.slow ? o.depth : o.depth * Math.max(o.weight || 0, MISSING_CAP);
+  return out.sort((a, b) => (a.slow || 0) - (b.slow || 0) || b.score - a.score || b.depth - a.depth);
+}
+
+/* ---------- public cameras near the sites ---------- */
+/* risk.json lists public traffic and port cameras near plants, headquarters and chokepoints. None is inside a plant. Nothing is
+   embedded: a still is an ordinary picture that is asked for again every 45 seconds, a stream is a picture that keeps arriving, and
+   the rest are links out. Pictures come straight from each source to the visitor's browser, and the source is not told which page asked.
+   One clock looks after every picture on the page, and it only runs while one is in view: not when its block is scrolled away, the
+   tab is hidden, the camera layer is off or the month in view is not now. A camera that does not answer is tried again after one
+   minute, then two, and after three failures is left alone until the visitor asks. */
+const CAM = { every: 45e3, retry: 60e3, giveUp: 3, gen: 0, asked: 0, was: false, st: new Map(), slots: new Map(), loading: new Map(), clock: 0, io: null };
+const VIEWER = { list: [] };
+const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+const camState = id => { let s = CAM.st.get(id); if (!s) CAM.st.set(id, s = { url: '', at: 0, shot: 0, tried: 0, fails: 0, next: 0, busy: false, n: 0 }); return s; };
+const camsLive = () => S.on.has('cams') && isNow() && !document.hidden;
+const viewerOpen = () => { const v = $('viewer'); return !!(v && v.open); };
+const slotLive = slot => slot.seen && camsLive() && (slot.big || !viewerOpen());      // while the large viewer is open, the pictures behind it rest
+/* With ?fixtures=1 no camera is called: every picture is one of three local test frames, and an address with /missing/ in it stands for a camera that cannot be reached. */
+const testPic = (u, n, id) => (/\/missing\//.test(u) ? 'dev/fixtures/cam/missing.jpg' : 'dev/fixtures/cam/frame' + (n % 3) + '.svg') + '?cam=' + encodeURIComponent(id) + '&_=' + Date.now();
+const fresh = u => u + (u.includes('?') ? '&' : '?') + '_=' + Date.now();
+
+/* Singapore's traffic pictures get a new address every minute, so the address of the current one is looked up when it is wanted:
+   {items:[{timestamp, cameras:[{camera_id, image, timestamp, location{latitude, longitude}}]}]}; a newer form of the service wraps the same
+   list as {data:{items:[...]}}, and both are read. One answer serves every Singapore camera on the page for 45 seconds, and a lookup
+   that failed is not repeated for half a minute. */
+const SG = { at: 0, tried: 0, job: null, list: [] };
+function parseSG(j) {
+  const out = [];
+  const items = j && Array.isArray(j.items) ? j.items : j && j.data && Array.isArray(j.data.items) ? j.data.items : [];
+  for (const it of items) for (const c of (it && Array.isArray(it.cameras) ? it.cameras : [])) {
+    const u = c && safeUrl(c.image, 'data.gov.sg'), at = (c && c.location) || {};
+    if (u && c.camera_id != null) out.push({ id: String(c.camera_id), url: u, t: utc(c.timestamp || it.timestamp), lat: at.latitude, lon: at.longitude });
+  }
+  return out;
+}
+function sgLatest() {
+  const now = Date.now();
+  if (SG.job) return SG.job;
+  if (SG.list.length && now - SG.at < 45e3) return Promise.resolve(SG.list);
+  if (now - SG.tried < 30e3) return Promise.reject(new Error('asked a moment ago'));
+  SG.tried = now;
+  return SG.job = getJson(FIXTURES ? FIXTURE.sg[0] : 'https://api.data.gov.sg/v1/transport/traffic-images', 15000)
+    .then(j => { const L = parseSG(j); if (!L.length) throw new Error('shape'); SG.list = L; SG.at = Date.now(); return L; }).finally(() => { SG.job = null; });
+}
+/* A Singapore camera is found by its number, the part of its id after "sg-", or failing that by standing in the same spot. */
+function sgPick(c, L) { const want = c.id.replace(/^sg[-_.:]?/i, ''); return L.find(x => x.id === want) || L.find(x => okPlace(x.lat, x.lon) && km(x.lat, x.lon, c.lat, c.lon) < .15) || null; }
+
+/* Fetch a picture without showing it, so the one on screen is only swapped once the new one has arrived whole. */
+function fetchPic(u) {
+  return new Promise((ok, no) => {
+    const pic = new Image(), end = fn => { clearTimeout(CAM.loading.get(pic)); CAM.loading.delete(pic); pic.onload = pic.onerror = null; fn(); };
+    pic.referrerPolicy = 'no-referrer';
+    pic.onload = () => end(() => pic.naturalWidth > 0 ? ok(u) : no(new Error('empty')));
+    pic.onerror = () => end(() => no(new Error('failed')));
+    CAM.loading.set(pic, setTimeout(() => end(() => { pic.src = BLANK; no(new Error('slow')); }), 25000));
+    CAM.asked++; pic.src = u;
+  });
+}
+function camLoad(id) {
+  const c = RISK.cam.get(id), s = camState(id); if (!c || c.kind !== 'img' || s.busy) return;
+  const gen = CAM.gen, n = s.n++, stale = () => gen !== CAM.gen;
+  s.busy = true; s.tried = Date.now();
+  const where = c.live === 'sg' ? sgLatest().then(L => { const p = sgPick(c, L); if (!p) throw new Error('not listed'); s.shot = p.t; return FIXTURES ? testPic(p.url, n, id) : p.url; }) : Promise.resolve(FIXTURES ? testPic(c.url, n, id) : fresh(c.url));
+  where.then(u => stale() ? '' : fetchPic(u)).then(u => { if (stale() || !u) return; s.url = u; s.at = Date.now(); s.fails = 0; s.next = s.at + CAM.every; s.busy = false; camPaint(id); },
+    () => { if (stale()) return; s.fails++; s.next = Date.now() + Math.min(300e3, Math.max(CAM.retry, CAM.every) * Math.pow(2, s.fails - 1)); s.busy = false; camPaint(id); });
+}
+/* Let go of everything in flight: used when the camera layer goes off or the month in view leaves now. */
+function camStopAll() {
+  CAM.gen++;
+  for (const [pic, t] of CAM.loading) { clearTimeout(t); pic.onload = pic.onerror = null; pic.src = BLANK; }
+  CAM.loading.clear();
+  for (const s of CAM.st.values()) s.busy = false;
+  for (const [el, slot] of CAM.slots) camDraw(el, slot);
+  camSleep();
+}
+const camDrop = el => { const img = el.querySelector('.pic img'); if (img) { img.onload = img.onerror = null; img.src = BLANK; } };
+/* Every element with data-cam is a place for a camera's picture. This keeps the list of them in step with the page. */
+function camSync() {
+  const want = new Set(document.querySelectorAll('[data-cam]'));
+  for (const el of [...CAM.slots.keys()]) if (!want.has(el)) { clearTimeout(CAM.slots.get(el).guard); CAM.slots.delete(el); if (CAM.io) CAM.io.unobserve(el); camDrop(el); }
+  for (const el of want) {
+    const old = CAM.slots.get(el); if (old && old.id === el.dataset.cam) continue;
+    if (old) clearTimeout(old.guard);
+    if (!CAM.io && window.IntersectionObserver) CAM.io = new IntersectionObserver(es => { for (const e of es) { const s = CAM.slots.get(e.target); if (s) s.seen = e.isIntersecting; } camWake(); }, { threshold: .05 });
+    const slot = { id: el.dataset.cam, seen: old ? old.seen : !CAM.io, big: !!el.closest('#viewer') };
+    CAM.slots.set(el, slot); if (CAM.io && !old) CAM.io.observe(el);
+    camDraw(el, slot);
+  }
+  camWake();
+}
+function camTick() {
+  const now = Date.now(); let any = false;
+  for (const [el, slot] of CAM.slots) {
+    const c = RISK.cam.get(slot.id), s = camState(slot.id), on = slotLive(slot); if (!c) continue;
+    if (c.kind === 'mjpeg') { camDraw(el, slot); if (on && s.fails && s.fails < CAM.giveUp) any = true; continue; }
+    if (on && s.fails < CAM.giveUp) { any = true; if (!s.busy && now >= s.next) camLoad(slot.id); }
+  }
+  if (!any) camSleep();
+}
+function camWake() { camTick(); if (!CAM.clock && [...CAM.slots].some(([, slot]) => { const c = RISK.cam.get(slot.id), s = camState(slot.id); return c && slotLive(slot) && s.fails < CAM.giveUp && (c.kind === 'img' || s.fails > 0); })) CAM.clock = setInterval(camTick, 2000); }
+function camSleep() { if (CAM.clock) { clearInterval(CAM.clock); CAM.clock = 0; } }
+function camPaint(id) { for (const [el, slot] of CAM.slots) if (slot.id === id) camDraw(el, slot); }
+function camRetry(id) { const s = camState(id); s.fails = 0; s.next = 0; camPaint(id); camWake(); }
+/* Show what is known about one camera in one place on the page: its picture, or a plain note where there is none. */
+function camDraw(el, slot) {
+  const c = RISK.cam.get(slot.id), s = camState(slot.id), box = el.querySelector('.pic'), stamp = el.querySelector('.stamp'); if (!c || !box) return;
+  const on = slotLive(slot), gone = s.fails >= CAM.giveUp; let img = box.querySelector('img'), note = '';
+  const picture = src => {
+    if (!img) { box.textContent = ''; box._note = ''; img = new Image(); img.alt = `Camera picture: ${c.name}${c.place ? ', ' + c.place : ''}`; img.referrerPolicy = 'no-referrer'; img.decoding = 'async'; box.appendChild(img); }
+    if (img.getAttribute('src') !== src) img.src = src;
+  };
+  if (c.kind === 'mjpeg') {
+    if (on && !gone && Date.now() >= s.next) {
+      if (!img) {
+        s.tried = Date.now(); CAM.asked++; picture(FIXTURES ? testPic(c.url, 0, c.id) : c.url);
+        const stream = img, good = () => { s.fails = 0; if (!slot.at) slot.at = Date.now(); camPaint(c.id); }, bad = () => { s.fails++; slot.at = 0; s.next = Date.now() + Math.min(300e3, CAM.retry * Math.pow(2, s.fails - 1)); camPaint(c.id); camWake(); };
+        img.onload = good; img.onerror = bad;       // a stream belongs to the place it is shown in, so its start is kept there
+        clearTimeout(slot.guard); slot.guard = setTimeout(() => { if (stream.isConnected && !slot.at) (stream.naturalWidth > 0 ? good : bad)(); }, 15000);       // some browsers never say a stream has loaded; one that shows nothing in 15 seconds is given up on
+      }
+    } else { clearTimeout(slot.guard); if (img) { camDrop(el); img.remove(); img = null; } slot.at = 0; note = s.fails ? 'off' : on ? 'wait' : 'rest'; }
+  } else if (s.url) picture(s.url);
+  else note = s.fails ? 'off' : 'wait';
+  if (note && box._note !== note) { box._note = note; box.innerHTML = `<span class="${note}">${note === 'off' ? 'Not reachable from here' : note === 'wait' ? 'Fetching the picture' : 'Resting while out of view'}</span>`; }
+  const again = gone ? '' : ', trying again at ' + clock(s.next);
+  const text = c.kind === 'mjpeg' ? (img && slot.at ? 'Streaming since ' + clockS(slot.at) : s.fails ? 'Tried ' + clockS(s.tried) + again : '')
+    : s.url ? `Fetched ${clockS(s.at)}${c.live && s.shot ? ', taken ' + clock(s.shot) : ''}${s.fails ? (gone ? '. It has stopped answering since' : '. The latest try did not get through') : ''}`
+    : s.fails ? 'Tried ' + clockS(s.tried) + again : '';
+  if (stamp && stamp.textContent !== text) stamp.textContent = text;
+  el.classList.toggle('gone', gone);
+}
+
+/* The cameras near a place: [{ c, km, dir }], nearest first, those with a picture ahead of those that can only be linked to. */
+const linkOnly = x => x.c.kind === 'page' ? 1 : 0;
+function camsNear(lat, lon, R) { return RISK.cams.map(c => ({ c, km: km(lat, lon, c.lat, c.lon) })).filter(x => x.km <= R).sort((a, b) => linkOnly(a) - linkOnly(b) || a.km - b.km).map(x => { x.dir = toward(lat, lon, x.c.lat, x.c.lon); return x; }); }
+/* A country's cameras, the closest to its chip plants first: the nearest to each of its largest clusters in turn, then the rest by distance from a cluster. */
+function countryCams(c) {
+  const mine = RISK.cams.filter(x => x.iso === c), at = PLACE[c]; if (!mine.length || !at) return [];
+  const cl = clustersBy(realYear).filter(k => k.points.some(p => p.iso === c)), out = [], used = new Set();
+  for (const k of cl.slice(0, 6)) { let best = null, d0 = 40; for (const x of mine) { const d = km(k.lat, k.lon, x.lat, x.lon); if (d < d0 && !used.has(x.id) && x.kind !== 'page') { d0 = d; best = x; } } if (best) { used.add(best.id); out.push({ c: best, km: d0, dir: toward(k.lat, k.lon, best.lat, best.lon), from: k.name }); } }
+  const rest = mine.filter(x => !used.has(x.id)).map(x => { let best = null, d0 = 1e9; for (const k of cl) { const d = km(k.lat, k.lon, x.lat, x.lon); if (d < d0) { d0 = d; best = k; } }
+    return best ? { c: x, km: d0, dir: toward(best.lat, best.lon, x.lat, x.lon), from: best.name } : { c: x, km: km(at.lat, at.lon, x.lat, x.lon), dir: toward(at.lat, at.lon, x.lat, x.lon), from: 'the middle of ' + theName(c) }; });
+  return out.concat(rest.sort((a, b) => a.km - b.km)).sort((a, b) => linkOnly(a) - linkOnly(b));
+}
+/* The place a selection stands for, where it is one spot: { name, lat, lon, R }, R being how near a camera has to be to count. */
+function placeOfSel() {
+  const s = S.sel; if (!s) return null;
+  if (s.t === 'p') { const c = clusterOf(s.id); return c ? { name: c.name, lat: c.lat, lon: c.lon, R: 25 } : null; }
+  if (s.t === 's' && S.area) { const g = SEGS.find(x => x.id === s.id), a = g && g.list.length ? areasOf(g, latestQ(g.list, S.m)).find(x => x.name === S.area) : null; return a ? { name: a.name, lat: a.lat, lon: a.lon, R: 25 } : null; }
+  if (s.t === 'k') { const c = MEM.get(s.id); return c && c.hq ? { name: c.hq[2], lat: c.hq[0], lon: c.hq[1], R: 25 } : null; }
+  if (s.t === 'x') { const c = RISK.choke.get(s.id); return c ? { name: c.name, lat: c.lat, lon: c.lon, R: 100 } : null; }
+  if (s.t === 'w') { const w = RISK.water.get(s.id); return w ? { name: w.name, lat: w.lat, lon: w.lon, R: 25 } : null; }
+  return null;
+}
+function camCard(x, hero, ids, p) {
+  const c = x.c, where = `${kmText(x.km)} ${x.dir}${x.from ? ' of ' + x.from : ''}`;
+  const cap = `<figcaption><b>${esc(c.name)}</b><span>${esc(where)}${c.place && c.place !== (x.from || p.name) ? ' · ' + esc(c.place) : ''}</span><span class="by">${esc(c.src || 'Source not named in the file')}</span>` +
+    (c.kind === 'page' ? '' : `<small class="stamp" aria-live="off"></small><button type="button" class="link retry" data-act="camretry" data-id="${esc(c.id)}" data-k="camretry.${esc(c.id)}">Try again</button>`) +
+    (c.page ? `<a href="${esc(c.page)}" target="_blank" rel="noopener noreferrer">Open at the source</a>` : '') + '</figcaption>';
+  if (c.kind === 'page') return `<figure class="cam${hero ? ' hero' : ''}"><div class="shot"><div class="pic"><span class="rest">Shown on the source's own page only</span></div></div>${cap}</figure>`;
+  return `<figure class="cam${hero ? ' hero' : ''}" data-cam="${esc(c.id)}"><div class="shot"><div class="pic"></div><button type="button" class="zoom" data-act="cam" data-id="${esc(c.id)}" data-list="${esc(ids)}" data-k="cam.${esc(c.id)}" aria-label="Enlarge the picture from ${esc(c.name)}"><span>Enlarge</span></button></div>${cap}</figure>`;
+}
+/* The "Live view nearby" block of a detail panel. `p` is a spot { name, lat, lon, R } or a country { name, lat, lon, list }. Its words do not
+   change while the pictures refresh, so the panel is not rebuilt under them: the pictures and their times are put in afterwards by camSync(). */
+function liveView(p) {
+  const open = '<section class="live"><h4>Live view nearby</h4>', shut = '</section>';
+  if (!RISK.cams.length) return open + '<p class="fine">The list of public cameras is not loaded yet.</p>' + shut;
+  if (!isNow()) return open + `<p class="fine">Camera pictures exist only for now. The globe is showing ${monthName(S.m)}.</p><p><button type="button" class="mini quiet" data-act="now" data-k="live.now">Come back to now</button></p>` + shut;
+  if (!S.on.has('cams')) return open + '<p class="fine">The camera layer is switched off, so no pictures are fetched.</p><p><button type="button" class="mini quiet" data-act="layer" data-id="cams" data-k="live.on">Switch cameras on</button></p>' + shut;
+  const L = p.list || camsNear(p.lat, p.lon, p.R);
+  if (!L.length) {
+    /* the nearest places that do have one: a plant cluster where the cameras are beside one, otherwise the cameras' own place name */
+    const far = new Map();
+    for (const g of RISK.groups) {
+      const cl = clusterNear(g.lat, g.lon, 25), key = cl ? 'p.' + cl.key : 'v.' + g.id, at = cl || g, d = km(p.lat, p.lon, at.lat, at.lon);
+      if (!far.has(key)) far.set(key, { g, d, dir: toward(p.lat, p.lon, at.lat, at.lon), name: cl ? cl.name + (cl.country && cl.country !== cl.name ? ', ' + cl.country : '') : g.name, n: cl ? camsNear(cl.lat, cl.lon, 25).length : g.cams.length });
+    }
+    const near = [...far.values()].sort((x, y) => x.d - y.d).filter((x, k) => k === 0 || x.d <= 1000).slice(0, 3);
+    return open + `<p class="line">No public camera is published ${p.list ? 'in ' + esc(the(p.name)) : `within ${p.R} km of ${esc(p.name)}`}, as far as the list here goes.</p>` +
+      (near.length ? `<p class="fine">${near.length === 1 ? 'The nearest place that has one:' : 'The nearest places that have one:'}</p><div class="camgo">${near.map(x => `<button type="button" class="row two one" data-act="camplace" data-id="${esc(x.g.id)}" data-k="camplace.${esc(x.g.id)}"><span class="nm">${esc(x.name)}<small>${esc(kmText(x.d))} ${x.dir} · ${plural(x.n, 'camera')}</small></span></button>`).join('')}</div>` : '') + shut;
+  }
+  const show = L.slice(0, 3), ids = L.slice(0, 30).map(x => x.c.id).join(','), more = L.length - show.length;
+  return open + `<p class="fine">${p.list ? `Public traffic and port cameras in ${esc(the(p.name))}, the closest to its chip plants first.` : `Public traffic and port cameras within ${p.R} km of ${esc(p.name)}, nearest first.`}${L.some(linkOnly) ? ' Those that can only be opened at their source come last.' : ''} They look at roads and harbours near the site, not inside any plant or office. A feed may be blocked outside its own country.</p>` +
+    show.map((x, k) => camCard(x, k === 0, ids, p)).join('') +
+    (more > 0 ? `<p class="fine">${plural(more, 'more camera')} ${p.list ? 'in the country' : 'within ' + p.R + ' km'}. <button type="button" class="link" data-act="cam" data-id="${esc(L[3].c.id)}" data-list="${esc(ids)}" data-k="cam.more">Step through them all</button></p>` : '') +
+    '<p class="fine">Your browser fetches each picture straight from its source, about every 45 seconds while this block is in view.</p>' + shut;
+}
+/* The large viewer: one camera at a time, still refreshing, with the others nearby a step away. */
+function openViewer(id, list) {
+  const c = RISK.cam.get(id), v = $('viewer'); if (!c || !v) return;
+  S.on.add('cams'); if (!isNow()) { stop(); S.m = END; }
+  /* the cameras to step through: the list it was opened from; failing that those near the place that is selected; failing that those beside it */
+  const p = placeOfSel(), L = (list || []).filter(x => RISK.cam.has(x)), near = p ? camsNear(p.lat, p.lon, p.R).map(x => x.c.id) : [];
+  VIEWER.list = L.includes(id) ? L : near.includes(id) ? near : c.group.cams.map(x => x.id);
+  S.cam = id; viewerDraw();
+  if (!v.open) { if (v.showModal) v.showModal(); else v.setAttribute('open', ''); }
+  camSync(); render();
+}
+function openGroup(g) { const first = g.cams.find(c => c.kind !== 'page') || g.cams[0]; openViewer(first.id, g.cams.map(c => c.id)); }
+function closeViewer() { const v = $('viewer'); if (v && v.open) v.close(); }
+function viewerStep(d) { const L = VIEWER.list, k = L.indexOf(S.cam); if (L.length < 2 || k < 0) return; S.cam = L[(k + d + L.length) % L.length]; viewerDraw(); camSync(); hashSoon(); }
+function viewerDraw() {
+  const c = RISK.cam.get(S.cam), L = VIEWER.list, k = L.indexOf(S.cam), p = placeOfSel(), slot = $('viewslot'), link = $('viewlink'); if (!c) return;
+  $('viewname').textContent = c.name;
+  $('viewwhere').textContent = [c.place, p && km(p.lat, p.lon, c.lat, c.lon) <= 400 ? `${kmText(km(p.lat, p.lon, c.lat, c.lon))} ${toward(p.lat, p.lon, c.lat, c.lon)} of ${p.name}` : '', c.src].filter(Boolean).join(' · ');
+  $('viewcount').textContent = L.length > 1 ? `${k + 1} of ${L.length}` : '';
+  document.querySelectorAll('#viewer [data-act=camstep]').forEach(b => { b.hidden = L.length < 2; });
+  link.hidden = !c.page; if (c.page) { link.href = c.page; link.textContent = `Open at the source (${new URL(c.page).hostname.replace(/^www\./, '')})`; }
+  const box = slot.querySelector('.pic'); camDrop(slot); box._note = ''; box.textContent = '';
+  slot.querySelector('.stamp').textContent = ''; slot.querySelector('.retry').dataset.id = c.id; slot.classList.remove('gone');
+  if (c.kind === 'page') { slot.removeAttribute('data-cam'); box.innerHTML = '<span class="rest">This source shows its camera on its own page only. Use the link below.</span>'; } else slot.dataset.cam = c.id;
+  say('Camera: ' + c.name);
 }
 
 /* ---------- the globe ---------- */
@@ -704,7 +1201,7 @@ function initGlobe() {
     // supply: lanes
     .arcStartLat('slat').arcStartLng('slng').arcEndLat('elat').arcEndLng('elng').arcStroke('w').arcAltitude('alt').arcColor('col')
     .arcDashLength('dash').arcDashGap('gap').arcDashInitialGap('start').arcDashAnimateTime(lit).arcCurveResolution(36).arcCircularResolution(4)
-    .arcLabel('tip').arcsTransitionDuration(0).onArcClick(d => select('l', d.pair))
+    .arcLabel('tip').arcsTransitionDuration(0).onArcClick(d => d.mat ? select('m', d.mat) : select('l', d.pair))
     // supply: plants. The lights are sets of points; each column is its own six-sided object so it can be pointed at.
     .particlesList('list').particleLat('lat').particleLng('lon').particleAltitude(0.003).particlesSize('size').particlesSizeAttenuation(false).particlesColor(glint)
     .pointLat('lat').pointLng('lng').pointRadius('r').pointAltitude('alt').pointColor('col').pointResolution(6).pointsMerge(false).pointsTransitionDuration(0)
@@ -928,7 +1425,13 @@ const ICON = {
   flood: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 7c2-2 3 2 5 0s3 2 5 0 3 2 6 0M2 13c2-2 3 2 5 0s3 2 5 0 3 2 6 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
   drought: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3c2.5 3.5 4.5 5.8 4.5 8.5a4.5 4.5 0 0 1-9 0C5.5 8.8 7.5 6.5 10 3zM4 17L16 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/></svg>',
   wind: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 7h10a2.5 2.5 0 1 0-2.5-2.5M2 11h14a2.5 2.5 0 1 1-2.5 2.5M2 15h7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
-  rain: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 11a3.5 3.5 0 0 1 .6-7 4.5 4.5 0 0 1 8.6 1.2A3 3 0 0 1 14.5 11zM6 14l-1 3M10 14l-1 3M14 14l-1 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/></svg>' };
+  rain: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 11a3.5 3.5 0 0 1 .6-7 4.5 4.5 0 0 1 8.6 1.2A3 3 0 0 1 14.5 11zM6 14l-1 3M10 14l-1 3M14 14l-1 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/></svg>',
+  water: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3c2.5 3.5 4.5 5.8 4.5 8.5a4.5 4.5 0 0 1-9 0C5.5 8.8 7.5 6.5 10 3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
+  power: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M11.5 2L5 11h4.2l-1 7L15 9h-4.3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
+  material: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5l6.5 3.75v7.5L10 17.5l-6.5-3.75v-7.5zM10 10l6.5-3.75M10 10v7.5M10 10L3.5 6.25" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>',
+  choke: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3c4 3 4 11 0 14M17 3c-4 3-4 11 0 14M10 6v8M8 12l2 2 2-2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/></svg>',
+  control: '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M6.2 10h7.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  cam: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 6.5h10v8h-10zM12.5 9.2l5-2.6v8l-5-2.6z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>' };
 const shortTitle = e => e.kind === 'quake' ? 'M ' + e.mag.toFixed(1) : e.kind === 'wind' ? `Gusts ${Math.round(e.w.gust)} ${e.w.uw}` : e.kind === 'rain' ? 'Heavy rain' : e.title.replace(/^(Tropical Cyclone|Wildfire) /i, '').split(',')[0];
 function eventTip(e) {
   return `<b>${esc(eventName(e))}</b>${e.kind === 'quake' ? ': ' + esc(e.title) : ''}, ${whenOf(e)}.<small>${e.x && e.x.n ? esc(cap1(eventReach(e))) + '.' : 'No chip plant within reach.'} ${esc(e.src)}.</small>`;
@@ -951,10 +1454,11 @@ function liveMarks(out) {
   });
   if (S.on.has('weather')) WEATHER.forEach((w, k) => {
     const c = w.spot, m = mark('w.' + c.key, 'w', c.lat, c.lon, '<button class="hit" type="button" tabindex="-1"></button><span class="tag"><b></b><i></i></span>', () => select('p', c.key));
-    words(m, [w.temp, w.gust, w.rain, w.t].join('|'), () => {
+    const dry = rainAt(c.key);
+    words(m, [w.temp, w.gust, w.rain, w.t, dry ? dry.pct : ''].join('|'), () => {
       m.tag.children[0].textContent = c.name;
-      m.tag.children[1].textContent = [w.temp == null ? '' : Math.round(w.temp) + w.ut, w.gust == null ? '' : `gusts ${Math.round(w.gust)} ${w.uw}`, w.rain ? `rain ${w.rain} ${w.ur}` : ''].filter(Boolean).join(' · ');
-      m.tip = `<b>${esc(c.name)}</b> now: ${weatherText(w)}.<small>${plural(c.points.length, 'plant')} in this cluster. Open-Meteo, ${w.t ? clock(w.t) : 'latest'}.</small>`;
+      m.tag.children[1].textContent = [w.temp == null ? '' : Math.round(w.temp) + w.ut, w.gust == null ? '' : `gusts ${Math.round(w.gust)} ${w.uw}`, w.rain ? `rain ${w.rain} ${w.ur}` : '', dry && dry.pct != null ? `${dry.pct.toFixed(0)}% of usual rain in ${RAINDAYS} days` : ''].filter(Boolean).join(' · ');
+      m.tip = `<b>${esc(c.name)}</b> now: ${weatherText(w)}.<small>${plural(c.points.length, 'plant')} in this cluster. Open-Meteo, ${w.t ? clock(w.t) : 'latest'}.${dry ? ' ' + rainSays(dry) : ''}</small>`;
       m.hit.setAttribute('aria-label', 'Weather at ' + c.name);
     });
     m.off = 7; m.core = 6; m.pri = 200 - k;
@@ -962,6 +1466,103 @@ function liveMarks(out) {
   });
 }
 const weatherText = w => [w.temp == null ? '' : `${Math.round(w.temp)}${w.ut}`, w.wind == null ? '' : `wind ${Math.round(w.wind)} ${w.uw}`, w.gust == null ? '' : `gusts ${Math.round(w.gust)} ${w.uw}`, w.rain == null ? '' : w.rain > 0 ? `${w.rain} ${w.ur} of rain in the last ${w.mins} minutes` : 'no rain'].filter(Boolean).join(', ');
+/* What could disrupt supply, on the globe. Small things (cameras, reservoirs, rainfall) keep their names to themselves until the
+   globe is turned close, so the wide view stays calm. Anything flagged or selected always shows. */
+const closeUp = () => zoomStep() <= -1;
+const clip = (t, n) => t.length <= n ? t : t.slice(0, n).replace(/\s+\S*$/, '') + '…';
+const lowName = m => /^[A-Z][a-z]/.test(m.name) ? m.name[0].toLowerCase() + m.name.slice(1) : m.name;
+const rainSays = r => `Rain over the ${RAINDAYS} days to ${dayName(r.to)}: ${fmt(r.mm)} mm${r.usual == null ? ', with too few earlier years to compare' : r.pct == null ? `, where about ${fmt(r.usual)} mm usually falls: too little to compare` : `, ${r.pct.toFixed(0)}% of the ${fmt(r.usual)} mm usual for those days, ${rainWord(r.pct)}`}.`;
+function waterTip(w, x, f) {
+  return `<b>${esc(w.name)}</b>: ${w.kind === 'reservoir' ? x.v.toFixed(1) + '% full' : esc(fmt1(x.v) + ' ' + w.unit)} on ${dayName(x.at)}${x.step == null ? '' : ', ' + esc(stepWords(x, w.unit))}.` +
+    `<small>${w.serves ? 'Serves ' + esc(w.serves) + '. ' : ''}${f ? 'Past its line: ' + [f.low ? `under ${LOW}%` : '', f.fall ? `down more than ${FALL} points in a month` : ''].filter(Boolean).join(' and ') + '. ' : ''}${esc(srcText(w.src))}</small>`;
+}
+function riskMarks(out) {
+  const now = isNow(), near = closeUp(), selKey = S.sel ? S.sel.t + '.' + S.sel.id : '', mat = matOn();
+  /* who produces the material in view: a disc as wide as each country's share of world production */
+  if (mat) mat.producers.filter(p => spotOf(p.c)).forEach((p, k) => {
+    const at = spotOf(p.c), r = discR(p.share, 100), m = mark('o.' + p.c, 'o', at.lat, at.lon, '<i class="disc"></i><button class="hit" type="button" tabindex="-1"></button><span class="tag"><b></b><em></em></span>', () => select('m', S.mat));
+    words(m, [mat.id, p.share, r.toFixed(1)].join('|'), () => {
+      m.el.style.setProperty('--r', r.toFixed(1) + 'px');
+      m.tag.children[0].textContent = p.name; m.tag.children[1].textContent = share(p.share);
+      m.tip = `<b>${esc(p.name)}</b>: ${share(p.share)} of the world's ${esc(lowName(mat))} production${mat.y ? ' in ' + mat.y : ''}.<small>${esc(srcText(mat.src) || 'Source not named in the file')}. Press for the whole picture.</small>`;
+      m.hit.setAttribute('aria-label', `${p.name}: ${share(p.share)} of ${lowName(mat)} production`);
+    });
+    m.off = Math.max(r, 5) + 5; m.core = Math.max(7, Math.min(12, r)); m.pri = 700 - k;
+    out.push(m);
+  });
+  if (S.on.has('chokes')) RISK.chokes.forEach((c, k) => {
+    const m = mark('x.' + c.id, 'x', c.lat, c.lon, '<button class="hit" type="button" tabindex="-1"></button><span class="tag"><b></b></span>', () => select('x', c.id));
+    words(m, c.name, () => { m.tag.children[0].textContent = c.name; m.tip = `<b>${esc(c.name)}</b>: a shipping chokepoint.<small>${esc(clip(c.why, 180))}</small>`; m.hit.setAttribute('aria-label', c.name + ', shipping chokepoint'); });
+    m.off = 10; m.core = 8; m.pri = 260 - k;
+    out.push(m);
+  });
+  /* export controls in force by the month in view: a small badge beside the country that set them */
+  if (S.on.has('controls')) {
+    const by = new Map(); for (const k of RISK.controls) if (inForce(k) && spotOf(k.c)) { if (!by.has(k.c)) by.set(k.c, []); by.get(k.c).push(k); }
+    for (const [c, K] of by) {
+      const at = spotOf(c), last = K[K.length - 1], m = mark('b.' + c, 'b', at.lat, at.lon, `<button class="hit" type="button" tabindex="-1">${ICON.control}<b></b></button>`, () => select('b', c));
+      words(m, [K.length, last.date, now ? '' : S.m].join('|'), () => {
+        m.hit.lastChild.textContent = K.length;
+        m.tip = `<b>${esc(spotName(c))}</b>: ${plural(K.length, 'export control')} in force${now ? '' : ' by ' + monthName(S.m)}.<small>The latest, from ${dayName(last.date)}: ${esc(clip(last.what, 160))}</small>`;
+        m.hit.setAttribute('aria-label', `${spotName(c)}: ${plural(K.length, 'export control')}`);
+      });
+      m.pad = [9, -27]; m.pri = 0;
+      out.push(m);
+    }
+  }
+  if (S.on.has('power')) for (const g of RISK.power) {
+    const at = spotOf(g.id), x = readingOf(g); if (!at || !x) continue;
+    const thin = x.v < RESERVE, m = mark('g.' + g.id, 'g', at.lat, at.lon, `<button class="hit" type="button" tabindex="-1">${ICON.power}<b></b></button>`, () => select('g', g.id));
+    words(m, [x.v, x.at, thin].join('|'), () => {
+      m.hit.lastChild.textContent = x.v.toFixed(1) + '%'; m.el.classList.toggle('near', thin);
+      m.tip = `<b>${esc(g.name)}</b>: ${x.v.toFixed(1)}% of power in reserve on ${dayName(x.at)}${thin ? `, under ${RESERVE}%` : ''}.<small>Spare generating capacity over the day's peak demand. ${esc(srcText(g.src))}</small>`;
+      m.hit.setAttribute('aria-label', `${g.name}: ${x.v.toFixed(1)}% of power in reserve`);
+    });
+    m.pad = [9, 9]; m.pri = 0;
+    out.push(m);
+  }
+  if (S.on.has('water')) {
+    let k = 0;
+    for (const w of RISK.water.values()) {
+      const x = readingOf(w), key = 'w.' + w.id; if (!x) continue;
+      const f = lowWater(w, x), res = w.kind === 'reservoir';       // under its line on the day of the reading, whether that is now or a month in the past
+      if (!near && !f && key !== selKey) continue;
+      const m = mark(key, 'wb', w.lat, w.lon, `<i class="halo"></i><button class="hit" type="button" tabindex="-1">${res ? '<i class="fill"></i>' : ICON.water}</button><span class="tag"><b></b><i></i></span>`, () => select('w', w.id));
+      words(m, [x.v, x.at, x.step, f ? f.low + '' + f.fall : ''].join('|'), () => {
+        m.el.className = 'mk wb' + (res ? '' : ' lake') + (f ? ' near' : '');
+        if (res) m.el.style.setProperty('--f', clamp(x.v, 0, 100).toFixed(0) + '%');
+        m.tag.children[0].textContent = res ? `${w.name.replace(/ Reservoir$/, '')} ${x.v.toFixed(0)}%` : w.name;
+        m.tag.children[1].textContent = res ? (f ? [f.low ? `under ${LOW}%` : '', f.fall ? `down ${points(x.step)} in a month` : ''].filter(Boolean).join(', ') : '') : `${fmt1(x.v)} ${w.unit}`;
+        m.tip = waterTip(w, x, f); m.hit.setAttribute('aria-label', `${w.name}: ${res ? x.v.toFixed(0) + '% full' : fmt1(x.v) + ' ' + w.unit}`);
+      });
+      m.off = 11; m.core = 8; m.pri = f ? 720 - k : key === selKey ? 400 : 150 - k; k++;
+      out.push(m);
+    }
+    /* rainfall: where the weather layer is on, its marker carries this reading instead */
+    if (now && !S.on.has('weather')) RAIN.rows.forEach((r, j) => {
+      const dry = r.pct != null && r.pct < DRY, c = r.spot; if (!dry && !near) return;
+      const m = mark('n.' + c.key, 'n', c.lat, c.lon, '<i class="halo"></i><button class="hit" type="button" tabindex="-1"></button><span class="tag"><b></b><i></i></span>', () => select('p', c.key));
+      words(m, [r.pct, r.mm, r.to].join('|'), () => {
+        m.el.classList.toggle('near', dry);
+        m.tag.children[0].textContent = c.name; m.tag.children[1].textContent = r.pct == null ? `${fmt(r.mm)} mm of rain in ${RAINDAYS} days` : `${r.pct.toFixed(0)}% of usual rain`;
+        m.tip = `<b>${esc(c.name)}</b>: ${r.pct == null ? 'rainfall' : esc(rainWord(r.pct))}.<small>${esc(rainSays(r))} Open-Meteo archive.</small>`;
+        m.hit.setAttribute('aria-label', 'Rainfall at ' + c.name);
+      });
+      m.off = 9; m.core = 6; m.pri = dry ? 705 - j : 140 - j;
+      out.push(m);
+    });
+  }
+  if (S.on.has('cams') && now) RISK.groups.forEach((g, k) => {
+    const m = mark('v.' + g.id, 'v', g.lat, g.lon, `<button class="hit" type="button" tabindex="-1">${ICON.cam}</button><span class="tag"><b></b><i></i></span>`, () => openGroup(g));
+    words(m, g.name + g.cams.length, () => {
+      m.tag.children[0].textContent = g.name; m.tag.children[1].textContent = plural(g.cams.length, 'camera');
+      m.tip = `<b>${esc(g.name)}</b>: ${plural(g.cams.length, 'public camera')}.<small>Traffic and port cameras near the site, not inside any plant. Press to look.</small>`;
+      m.hit.setAttribute('aria-label', `${g.name}: ${plural(g.cams.length, 'public camera')}`);
+    });
+    m.off = 11; m.core = 8; m.pri = near ? 110 - k : -1;
+    out.push(m);
+  });
+}
 /* A ring round whatever is selected, if it has no marker of its own. */
 function pinMark(out) {
   const s = S.sel; if (!s) return;
@@ -979,11 +1580,13 @@ const clusterOf = key => clustersBy(yearOf(S.m)).find(c => c.key === key) || clu
 
 function drawMarks() {
   const out = [];
-  regionMarks(out); countryMarks(out); hqMarks(out); liveMarks(out); pinMark(out);
-  const sel = S.sel ? S.sel.t + '.' + S.sel.id : '', seg = S.seg;
+  regionMarks(out); countryMarks(out); hqMarks(out);
+  try { riskMarks(out); } catch (e) { if (window.console) console.warn('Live globe: could not draw the disruption markers', e); }
+  liveMarks(out); pinMark(out);
+  const sel = S.sel ? S.sel.t + '.' + S.sel.id : '', seg = S.seg, looking = RISK.cam.get(S.cam);
   for (const m of out) {
     const co = S.sel && S.sel.t === 'k' ? MEM.get(S.sel.id) : null, area = co && co.hq ? co.hq[3] : S.area;
-    const k = m.kind === 'h' ? !!area && m.id === 'h.' + seg + '.' + area : m.id === sel;
+    const k = m.kind === 'h' ? !!area && m.id === 'h.' + seg + '.' + area : m.kind === 'v' ? !!looking && m.id === 'v.' + looking.group.id : m.kind === 'o' ? false : m.id === sel;
     m.el.classList.toggle('sel', !!k); if (k && m.pri < 0) m.pri = 400;
   }
   out.sort((a, b) => b.pri - a.pri);
@@ -1009,6 +1612,7 @@ function arrange() {
       m.hit.style.visibility = clear ? '' : 'hidden'; if (clear) taken.push(b);
       continue;
     }
+    if (m.pad) { if (!m.w) m.w = m.hit.offsetWidth; taken.push([p.x + m.pad[0], p.y + m.pad[1], p.x + m.pad[0] + (m.w || 40), p.y + m.pad[1] + 18]); continue; }   // a badge set off from its spot: names keep clear of it
     taken.push([p.x - m.core, p.y - m.core, p.x + m.core, p.y + m.core]);   // no name may sit on another marker's centre
     if (m.tag) live.push(m);
   }
@@ -1082,28 +1686,30 @@ function drawDots() {
   G.particlesData(Object.keys(SETS).map(n => SETS[n]).filter(s => s.list && s.list.length));
 }
 function drawLanes() {
-  const on = S.on.has('lanes') && FLOWS.length > 0, y = flowYear(S.m), px = fine() / ppu(), sel = S.sel && S.sel.t === 'l' ? S.sel.id : '';
-  const L = on && y != null ? flowsOf(S.good, y).lines.slice(0, small() ? 26 : 44) : [];
-  const sig = [on, S.good, y, px.toFixed(4), sel, L.length].join('|');
+  /* A material in view takes the lanes over: where chip-making countries import its customs group from. Otherwise, the chain's own trade. */
+  const mat = matOn(), on = mat ? mat.lines.length > 0 : S.on.has('lanes') && FLOWS.length > 0, y = mat ? mat.fy : flowYear(S.m), px = fine() / ppu(), sel = !mat && S.sel && S.sel.t === 'l' ? S.sel.id : '';
+  const L = !on ? [] : mat ? mat.lines.slice(0, small() ? 26 : 44) : y != null ? flowsOf(S.good, y).lines.slice(0, small() ? 26 : 44) : [];
+  const sig = [on, mat ? 'm:' + mat.id : S.good, y, px.toFixed(4), sel, L.length].join('|');
   if (sig === SIG.lanes) return;
   SIG.lanes = sig;
-  const vmax = flowMax(S.good).vmax, data = [], next = {}, word = goodWord(S.good);
+  const vmax = mat ? mat.fmax : flowMax(S.good).vmax, data = [], next = {}, word = mat ? `customs group ${mat.hs || 'not stated'}, which holds ${lowName(mat)}` : goodWord(S.good), spot = mat ? spotOf : c => PLACE[c];
   const arc = (key, pair, p, w, alt, col, tip, glow, dash, gap, start, time) => {
     const d = KEEP.arc[key] || {};        // the same object as last time, so the library updates its arc instead of building a new one
-    d.pair = pair; d.slat = p[0]; d.slng = p[1]; d.elat = p[2]; d.elng = p[3]; d.w = w; d.alt = alt; d.col = col; d.tip = tip; d.glow = glow;
+    d.pair = pair; d.mat = mat ? mat.id : ''; d.slat = p[0]; d.slng = p[1]; d.elat = p[2]; d.elng = p[3]; d.w = w; d.alt = alt; d.col = col; d.tip = tip; d.glow = glow;
     d.dash = dash === undefined ? 1 : dash; d.gap = gap || 0; d.start = start || 0; d.time = time || 0;
     next[key] = d; data.push(d);
   };
   for (const f of L) {
-    const a = PLACE[f.o], b = PLACE[f.d], pair = f.o + '-' + f.d;
+    const a = spot(f.o), b = spot(f.d), pair = f.o + '-' + f.d, key = (mat ? mat.id + ':' : '') + pair;
     // Width and height are rounded so that a hair's change from one year to the next does not rebuild the arc.
     const t = Math.sqrt(Math.min(1, f.v / vmax)), w = Math.round((.9 + 3.6 * t) * px * 100) / 100, p = lane(a, b, .25 + w / UNIT / 2), deg = p[4] / RAD;
     const alt = Math.round(Math.min(.4, (.012 + p[4] * .11) * (.75 + .5 * t)) * 500) / 500, fade = (f.e ? .55 : 1) * (sel && sel !== pair ? .35 : 1), base = sel === pair ? GOLD : LAMP;
-    const tip = `<b>${esc(nameOf(f.o))} to ${esc(nameOf(f.d))}</b>: ${money(f.v)} of ${word} in ${y}${f.e ? ' (estimate)' : ''}<small>As ${esc(theName(f.o))} reported its exports. The line joins the two countries; it is not a route.</small>`;
-    arc(pair, pair, p, w, alt, [rgba(base, .45 * fade), rgba(base, .75 * fade), rgba(mix(base, HOT, .45), .85 * fade), rgba(HOT, .9 * fade)], tip, 0);
-    arc(pair + '+', pair, p, Math.round(Math.max(w * 2.4, 7 * px) * 50) / 50, alt, rgba(mix(base, HOT, .25), (.04 + .07 * t) * fade), tip, 1);   // a fatter, faint copy: a soft glow that is also easier to point at
+    const tip = mat ? `<b>${esc(a.name)} to ${esc(b.name)}</b>: ${money(f.v)} of ${esc(word)}, in ${y}<small>As ${esc(the(b.name))} reported its imports. A customs group can hold more than the one material. The line joins the two countries; it is not a route.</small>`
+      : `<b>${esc(nameOf(f.o))} to ${esc(nameOf(f.d))}</b>: ${money(f.v)} of ${word} in ${y}${f.e ? ' (estimate)' : ''}<small>As ${esc(theName(f.o))} reported its exports. The line joins the two countries; it is not a route.</small>`;
+    arc(key, pair, p, w, alt, [rgba(base, .45 * fade), rgba(base, .75 * fade), rgba(mix(base, HOT, .45), .85 * fade), rgba(HOT, .9 * fade)], tip, 0);
+    arc(key + '+', pair, p, Math.round(Math.max(w * 2.4, 7 * px) * 50) / 50, alt, rgba(mix(base, HOT, .25), (.04 + .07 * t) * fade), tip, 1);   // a fatter, faint copy: a soft glow that is also easier to point at
     const bead = Math.min(.3, 1.2 / deg);   // a bead of light travelling from origin to destination, at much the same speed on every lane
-    if (!calm) arc(pair + '*', pair, p, w * 1.25 + .6 * px, alt, rgba(HOT, .8 * fade), tip, 1, bead, (deg > 70 ? .5 : 1) - bead, phase(pair), 1100 + 60 * deg);
+    if (!calm) arc(key + '*', pair, p, w * 1.25 + .6 * px, alt, rgba(HOT, .8 * fade), tip, 1, bead, (deg > 70 ? .5 : 1) - bead, phase(pair), 1100 + 60 * deg);
   }
   KEEP.arc = next;
   G.arcsData(data);
@@ -1161,7 +1767,7 @@ function chart(o) {
   if (o.zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
   if (hi === lo) hi = lo + 1;
   const step = niceStep(hi - lo, 3); lo = Math.floor(lo / step + 1e-9) * step; hi = Math.ceil(hi / step - 1e-9) * step;
-  const X = k => o.bars ? l + (k + .5) / n * (W - l - r) : l + (n < 2 ? 0 : k / (n - 1)) * (W - l - r), Y = v => t + (hi - v) / (hi - lo) * (H - t - b);
+  const X = k => o.bars ? l + (k + .5) / n * (W - l - r) : o.x ? l + (o.x[k] - o.x[0]) / ((o.x[n - 1] - o.x[0]) || 1) * (W - l - r) : l + (n < 2 ? 0 : k / (n - 1)) * (W - l - r), Y = v => t + (hi - v) / (hi - lo) * (H - t - b);
   const tick = o.tick || (v => (Math.abs(v) >= 1000 ? fmt(v) : String(+v.toFixed(2)))), g = [];
   for (let v = lo; v <= hi + step / 2; v += step) g.push(`<line class="grid${Math.abs(v) < step / 1e6 && o.zero ? ' zero' : ''}" x1="${l}" x2="${W - r}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"/><text class="yt" x="${l - 5}" y="${(Y(v) + 3.5).toFixed(1)}">${esc(tick(Math.abs(v) < step / 1e6 ? 0 : v))}</text>`);
   const path = a => { let d = '', pen = false; a.forEach((v, k) => { if (v == null) { pen = false; return; } d += (pen ? 'L' : 'M') + X(k).toFixed(1) + ' ' + Y(v).toFixed(1); pen = true; }); return d; };
@@ -1189,7 +1795,8 @@ function chartShow(id, k) {
 function wireCharts(root) {
   root.querySelectorAll('svg[data-ch]').forEach(svg => {
     const id = svg.id, c = CHARTS.get(id); if (!c) return;
-    const pick = e => { const b = svg.getBoundingClientRect(), x = (e.clientX - b.left) / b.width * c.W; chartShow(id, Math.round(c.o.bars ? (x - c.l) / (c.W - c.l - c.r) * c.n - .5 : (x - c.l) / (c.W - c.l - c.r) * (c.n - 1))); };
+    const nearest = x => { let best = 0, d0 = 1e9; for (let k = 0; k < c.n; k++) { const d = Math.abs(c.X(k) - x); if (d < d0 && c.o.v[k] != null) { d0 = d; best = k; } } return best; };       // readings placed by their dates are not evenly spaced
+    const pick = e => { const b = svg.getBoundingClientRect(), x = (e.clientX - b.left) / b.width * c.W; chartShow(id, c.o.x ? nearest(x) : Math.round(c.o.bars ? (x - c.l) / (c.W - c.l - c.r) * c.n - .5 : (x - c.l) / (c.W - c.l - c.r) * (c.n - 1))); };
     svg.addEventListener('pointermove', pick); svg.addEventListener('pointerdown', pick);
     svg.addEventListener('pointerleave', () => chartShow(id, c.at0));
     svg.addEventListener('keydown', e => { const d = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0; if (d) { e.preventDefault(); let k = (c.now == null ? c.at0 : c.now) + d; while (k > 0 && k < c.n - 1 && c.o.v[k] == null) k += d; chartShow(id, k); } });
@@ -1244,15 +1851,25 @@ function strip() {
   tile('best', best ? tint(best.g) : NEUTRAL, 'Which segment is strongest?', best ? segSays(best) : 'Company filings are not loaded.', best ? () => select('s', best.s.id, { keep: true }) : null);
   tile('worst', worst && worst !== best ? tint(worst.g) : NEUTRAL, 'Which is weakest?', worst && worst !== best ? segSays(worst) : 'Not enough segments to compare.', worst ? () => select('s', worst.s.id, { keep: true }) : null);
 
+  /* the fifth tile draws on the disruption watch: live events near plants and the standing conditions, in one ranking */
   const liveOn = LIVE.filter(id => S.on.has(id)), waiting = liveOn.some(id => FEED[id].ok === null), dead = liveOn.filter(id => FEED[id].ok === false).map(id => FEED[id].name);
-  let risk, tone = NEUTRAL, act = () => { setTab('risk'); openSide(); render(); };
-  if (!isNow()) { risk = `Live risk is shown for now only. This is ${monthName(i)}: press here to come back to now.`; act = () => { stop(); S.m = END; setTab('risk'); render(); }; }
-  else if (!liveOn.length) risk = 'The live layers are switched off.';
-  else if (ALERTS.length) { const e = ALERTS[0]; tone = ICE; risk = `<b>${esc(eventName(e))}</b>, ${whenOf(e)}: ${esc(eventReach(e))}.${ALERTS.length > 1 ? ` ${ALERTS.length - 1} more within reach of plants.` : ''}`; act = () => { setTab('risk'); select('e', e.id); }; }
+  let risk, tone = NEUTRAL, act = () => { S.sel = null; S.area = ''; setTab('watch'); openSide(); render(); };
+  if (!isNow()) { risk = `The watch is for now only. This is ${monthName(i)}: press here to come back to now.`; act = () => { stop(); S.m = END; S.sel = null; S.area = ''; setTab('watch'); openSide(); render(); }; }
+  else if (WATCH.length) {
+    const w = WATCH[0], more = WATCH.length - 1; tone = ICE;
+    risk = (w.e ? `<b>${esc(eventName(w.e))}</b>, ${whenOf(w.e)}: ${esc(eventReach(w.e))}.` : `<b>${esc(w.title)}</b>, ${esc(w.brief)}.`) + (more ? ` ${more} more on the watch.` : '');
+    act = () => { setTab('watch'); const j = w.k.indexOf('.'); select(w.k.slice(0, j), w.k.slice(j + 1)); };
+  }
   else if (waiting) risk = 'Reading the live feeds.';
-  else { const seen = liveOn.filter(id => FEED[id].ok).map(id => `${fmt(FEED[id].data.length)} ${FEED[id].what}`); risk = seen.length ? `Nothing within reach of a chip plant. ${cap1(list(seen))} checked at ${clock(Math.max(...liveOn.map(id => FEED[id].at)))}.` : 'The live feeds are not reachable just now.'; }
+  else {
+    const seen = liveOn.filter(id => FEED[id].ok).map(id => `${fmt(FEED[id].data.length)} ${FEED[id].what}`), also = watchScope();
+    /* silence is only reported as "nothing" for what was actually looked at */
+    risk = seen.length ? `Nothing is past its line. ${cap1(list(seen))} checked at ${clock(Math.max(...liveOn.map(id => FEED[id].at)))}.${also ? ` Also checked: ${also}.` : ''}`
+      : also ? `Nothing is past its line among ${also}. ${liveOn.length ? 'The live feeds are not reachable just now.' : 'The live layers are switched off.'}`
+      : liveOn.length ? 'The live feeds are not reachable just now, so there is nothing to report either way.' : 'The live layers are switched off, and the file of standing risks is not loaded.';
+  }
   if (isNow() && dead.length && !/not reachable/.test(risk)) risk += ` ${list(dead)} not reachable.`;
-  tile('risk', tone, 'Any live risk near plants?', risk, act);
+  tile('risk', tone, 'What could disrupt supply now?', risk, act);
 
   stripActs = acts;
   if (setHTML($('strip'), out.join(''))) layout();
@@ -1283,19 +1900,58 @@ function buildLayers() {
      <section class="grp"><h3>Supply</h3>${of('supply')}
        <div class="seg goods" role="group" aria-label="Goods shown by the lanes and exporters">${STEPS.map(s => `<button type="button" data-good="${s[0]}">${esc(s[1])}</button>`).join('')}</div>
        <p class="fine" id="nt-supply"></p></section>
-     <section class="grp"><h3>Live risk <small>now</small></h3>${of('live')}<p class="fine" id="nt-live"></p></section>`;
+     <section class="grp"><h3>Disruption <small>standing risks</small></h3>${of('risk')}
+       <p class="pick" id="matrow"><label class="vh" for="matpick">The material shown on the globe</label><select id="matpick"></select></p>
+       <p class="fine" id="nt-risk"></p></section>
+     <section class="grp now"><h3>Live risk <small>now</small></h3>${of('live')}<p class="fine" id="nt-live"></p></section>`;
+  $('matpick').innerHTML = RISK.mats.slice().sort((a, b) => a.name < b.name ? -1 : 1).map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
+}
+/* Switch a layer. A material takes the place of the chip-import discs and the trade lanes, which use the same spots on the globe:
+   switching it on puts those away, and switching it off, or switching one of them back on, brings back what was showing. */
+let lensBack = null;
+function setLayer(id, on) {
+  if (id === 'materials') {
+    if (on && !S.on.has(id)) { lensBack = LENS.filter(x => S.on.has(x)); for (const x of LENS) S.on.delete(x); S.on.add(id); if (S.sel && S.sel.t === 'l') S.sel = null; }
+    else if (!on && S.on.has(id)) { S.on.delete(id); for (const x of lensBack || (LENS.some(x => S.on.has(x)) ? [] : ['imports', 'shade', 'regions'])) S.on.add(x); lensBack = null; }
+    return;
+  }
+  if (on) S.on.add(id); else S.on.delete(id);
+  if (on && S.on.has('materials') && (id === 'imports' || id === 'lanes' || id === 'exporters')) { S.on.delete('materials'); for (const x of lensBack || []) S.on.add(x); lensBack = null; }
+  if (LIVE.includes(id)) combine();
+  if (LIVE.includes(id) || id === 'water') tick();
+}
+/* What a standing layer is reading for the month in view, in a few words beside its switch. */
+function layerNote(id) {
+  const on = S.on.has(id), now = isNow();
+  switch (id) {
+    case 'water': return !on ? '' : now ? rainLine() : RISK.water.size ? `${plural([...RISK.water.values()].filter(w => readingOf(w)).length, 'reading')} for ${monthName(S.m)}` : 'rainfall is for now only';
+    case 'power': { const x = RISK.power.length === 1 ? readingOf(RISK.power[0]) : null; return RISK.power.length > 1 ? plural(RISK.power.length, 'grid') : x ? `${x.v.toFixed(1)}% on ${dayShort(x.at)}` : 'no reading for ' + monthName(S.m); }
+    case 'controls': return `${RISK.controls.filter(k => inForce(k)).length} in force${now ? '' : ' by ' + monthName(S.m)}`;
+    case 'cams': return !on ? '' : now ? `${RISK.cams.length} at ${plural(RISK.groups.length, 'place')}` : 'now only';
+    default: return '';
+  }
+}
+/* What the watch has looked at besides the live feeds: said when nothing is flagged, so that silence is not mistaken for a clean bill. */
+function watchScope() {
+  const res = [...RISK.water.values()].filter(w => w.kind === 'reservoir').length, rain = S.on.has('water') && RAIN.ok ? RAIN.rows.filter(r => r.pct != null).length : 0;
+  return list([res ? plural(res, 'reservoir') : '', rain ? `rainfall at ${plural(rain, 'plant cluster')}` : '', RISK.mats.length ? plural(RISK.mats.length, 'material') : '', RISK.power.length ? plural(RISK.power.length, 'power grid') : ''].filter(Boolean));
 }
 function syncLayers() {
-  const i = S.m, has = { imports: IMP.ok, shade: IMP.ok && !!WORLD, regions: !!SER.get('WSTS:Worldwide'), plants: FABS.length > 0, lanes: FLOWS.length > 0, exporters: FLOWS.length > 0, quakes: true, events: true, alerts: true, weather: FABS.length > 0 };
+  const i = S.m, has = { imports: IMP.ok, shade: IMP.ok && !!WORLD, regions: !!SER.get('WSTS:Worldwide'), plants: FABS.length > 0, lanes: FLOWS.length > 0, exporters: FLOWS.length > 0, quakes: true, events: true, alerts: true, weather: FABS.length > 0,
+    water: RISK.water.size > 0 || FABS.length > 0, power: RISK.power.length > 0, chokes: RISK.chokes.length > 0, controls: RISK.controls.length > 0, materials: RISK.mats.length > 0, cams: RISK.cams.length > 0 };
   const flat = !G ? ['regions', 'lanes', 'exporters'] : [];      // without the globe these three have nowhere to be drawn
   for (const l of LAYERS) {
     const box = document.querySelector(`[data-layer="${l.id}"]`), st = $('st-' + l.id), live = LIVE.includes(l.id);
     const there = has[l.id] && !flat.includes(l.id);
     box.checked = S.on.has(l.id) && there; box.disabled = !there;
-    const text = !has[l.id] ? 'not loaded yet' : !there ? 'on the globe only' : live ? feedLine(l.id) : '';
+    const text = !has[l.id] ? 'not loaded yet' : !there ? 'on the globe only' : live ? feedLine(l.id) : layerNote(l.id);
     if (st.textContent !== text) st.textContent = text;
-    $('sw-' + l.id).classList.toggle('off', !there); $('sw-' + l.id).classList.toggle('bad', live && S.on.has(l.id) && FEED[l.id].ok === false);
+    $('sw-' + l.id).classList.toggle('off', !there); $('sw-' + l.id).classList.toggle('bad', (live && S.on.has(l.id) && FEED[l.id].ok === false) || (l.id === 'water' && S.on.has('water') && RAIN.ok === false && isNow()));
   }
+  const pick = $('matpick'), mat = matOn();
+  $('matrow').hidden = !RISK.mats.length; if (pick.value !== S.mat) pick.value = S.mat;
+  setHTML($('nt-risk'), (mat ? `Showing ${esc(lowName(mat))}: a disc is a country's share of world production${mat.y ? ' in ' + mat.y : ''}, and a lane is what a chip-making country imported of its customs group${mat.fy ? ' in ' + mat.fy : ''}. It takes the place of the chip-import discs and trade lanes; switch it off and they come back. ` : '') +
+    (RISK.ok ? `A gauge is a reservoir; a diamond, a chokepoint; a small badge beside a country, its power reserve or its count of export controls. From far off only the reservoirs and dry spells that are past their line show: turn the globe closer for the rest.${RISK.asof ? ` File built ${dayName(RISK.asof)}.` : ''}` : 'The file of standing risks is not loaded yet. Rainfall is still read from Open-Meteo.'));
   document.querySelectorAll('[data-good]').forEach(b => { b.setAttribute('aria-pressed', b.dataset.good === S.good); b.disabled = !GOODS[b.dataset.good]; });
   /* notes: each says what the group is reading for the month in view */
   const D = IMP.ok ? demandAll(i) : [], monthly = D.filter(d => d.basis === 'm').length;
@@ -1313,12 +1969,13 @@ function syncLayers() {
   const y = flowYear(i), yv = yearOf(i), est = y == null ? [] : EST.filter(e => e.g === S.good && e.y === y).map(e => nameOf(e.o));
   setHTML($('nt-supply'), (FABS.length ? `${fmt(plantsBy(yv).length)} plants running by ${yv}. A light is a plant; a column, the wafers a month made there. ` : 'The plant list is not loaded. ') +
     (S.on.has('lanes') || S.on.has('exporters') ? (y == null ? `Trade figures start in ${(FLOWYEARS[S.good] || [])[0] || 2012}.` : `Lanes and rings show ${goodWord(S.good)} in ${y}${y < yv ? ', the latest full year' : ''}, as exporters reported. ${S.on.has('exporters') ? (S.good === '8542' && IMP.ok ? 'A ring is a country\'s exports on the same scale as its imports disc, so a ring wider than its disc marks a net seller. ' : 'A ring is a country\'s exports. ') : ''}${est.length ? list(est) + (est.length > 1 ? ' are' : ' is') + ' estimated for that year.' : ''}`) : ''));
-  setHTML($('nt-live'), isNow() ? 'White marks are live events, read by your browser every few minutes. A dashed outline is how far one reaches.' : `Live layers show only at now. This is ${monthName(i)}.`);
+  setHTML($('nt-live'), isNow() ? `White marks are live events, read by your browser every few minutes. A dashed outline is how far one reaches.${RISK.cams.length ? ' A small camera marks public traffic and port cameras near a site, never inside one.' : ''}` : `Live layers show only at now. This is ${monthName(i)}.`);
   $('layers').classList.toggle('past', !isNow());
 }
 
 /* ---------- the readings: demand lists, live risk ---------- */
-function setTab(t) { S.tab = t === 'risk' ? 'risk' : 'demand'; }
+const TABS = ['demand', 'watch', 'risk'];
+function setTab(t) { S.tab = TABS.includes(t) ? t : 'demand'; }
 function barRow(d, scale) {
   const w = Math.max(3, Math.min(100, Math.abs(d.g) / scale * 100));
   return `<button type="button" class="row two" data-k="c.${d.c}"><span class="nm">${esc(nameOf(d.c))}<small>${esc(periodShort(d))}${d.est ? ', part est.' : ''}</small></span><span class="gbar"><i class="${d.g >= 0 ? 'up' : 'down'}" style="width:${w.toFixed(0)}%"></i></span>${delta(d.g)}<span class="amt">${money(d.rate)}</span></button>`;
@@ -1359,9 +2016,173 @@ function riskPane() {
   if (S.on.has('weather')) out.push(`<section class="blk"><h3>Weather at the main plant clusters, now</h3>` + (WEATHER.length ? `<div class="scroll"><table><tr><th>Cluster</th><th class="n">Temp.</th><th class="n">Wind</th><th class="n">Gusts</th><th class="n">Rain</th></tr>` +
     WEATHER.map(w => `<tr><td><button type="button" class="link" data-k="p.${esc(w.spot.key)}">${esc(w.spot.name)}</button></td><td class="n">${w.temp == null ? '' : Math.round(w.temp) + esc(w.ut)}</td><td class="n">${w.wind == null ? '' : Math.round(w.wind)}</td><td class="n${w.gust >= 90 ? ' hot' : ''}">${w.gust == null ? '' : Math.round(w.gust)}</td><td class="n${w.rain >= 7.5 ? ' hot' : ''}">${w.rain == null ? '' : w.rain}</td></tr>`).join('') +
     `</table></div><p class="fine">Wind and gusts in ${esc(WEATHER[0].uw)}; rain in ${esc(WEATHER[0].ur)} over the last ${WEATHER[0].mins} minutes. The ${WEATHER.length} largest clusters by wafers a month. Weather data by Open-Meteo.com.</p>` : `<p class="none">${FEED.weather.ok === false ? 'Open-Meteo is not reachable just now.' : 'Reading the weather.'}</p>`) + '</section>');
+  if (RISK.cams.length) out.push(`<section class="blk"><h3>Public cameras near sites</h3><p class="fine">${plural(RISK.cams.length, 'public traffic and port camera')} at ${plural(RISK.groups.length, 'place')}, as listed in the data file. They look at roads and harbours near plants and headquarters, not inside any of them, and a feed may be blocked outside its own country. Pick a place to look; any plant cluster or headquarters also shows the cameras near it.</p>` +
+    (S.on.has('cams') ? `<div class="chips">${RISK.groups.slice().sort((a, b) => a.name < b.name ? -1 : 1).map(g => `<button type="button" data-act="camgroup" data-id="${esc(g.id)}" data-k="camgroup.${esc(g.id)}">${esc(g.name)} <small>${g.cams.length}</small></button>`).join('')}</div>`
+      : '<p class="none">The camera layer is switched off, so no pictures are fetched. <button type="button" class="link" data-act="layer" data-id="cams" data-k="live.on">Switch it on</button></p>') + '</section>');
   out.push(`<section class="blk"><h3>The feeds</h3><ul class="feeds">${LIVE.map(id => { const f = FEED[id]; return `<li class="${S.on.has(id) && f.ok === false ? 'bad' : ''}">${esc(feedLine(id))}${S.on.has(id) && f.ok ? `: ${fmt(f.data.length)} ${esc(f.what)}${f.via && id !== 'alerts' ? ' (' + esc(f.via) + ')' : ''}` : ''}</li>`; }).join('')}</ul>` +
     `<details class="figs" data-keep="reach"><summary>How "within reach" is worked out</summary><p class="fine">Earthquakes of magnitude 4.5 or more: 150 km at magnitude 6.4, shrinking for smaller quakes (about 80 km at 5.8, 35 km at 5.0) and growing for larger ones (about 420 km at 7.4), measured from where the quake broke, so depth counts. Tropical storms: 300 km, 400 km once winds reach 64 knots and 500 km at 96 knots. Volcanoes and floods: 100 km. Droughts: 150 km, because chip plants use a great deal of water. Wildfires: 50 km. Gusts of 90 km/h or very heavy rain at a cluster are listed too. Quakes stay on the list for three days. Plants are placed at their town, so distances are to the town.</p></details></section>`);
   return out.join('');
+}
+
+/* ---------- the readings: what could disrupt supply ---------- */
+const usd = v => v >= 1 ? money(v) : v >= .001 ? '$' + (v < .01 ? (v * 1000).toFixed(1) : Math.round(v * 1000)) + 'm' : 'under $1m';
+function watchRow(w) {
+  if (w.e) return eventRow(w.e);
+  return `<button type="button" class="row ev near" data-k="${esc(w.k)}"><span class="ic">${ICON[w.icon] || ICON.water}</span><span class="tx"><b>${esc(w.title)}</b><span>${esc(w.line)}</span><small>${esc(w.small)}</small></span></button>`;
+}
+/* The change on a month earlier, as a mark and a number. The mark is left grey: green and red are kept for demand. */
+const stepMark = x => x.step == null ? '<span class="dl step"></span>' : `<span class="dl step"><i aria-hidden="true">${Math.abs(x.step) < .05 ? '■' : x.step > 0 ? '▲' : '▼'}</i><span class="vh">${Math.abs(x.step) < .05 ? 'unchanged ' : x.step > 0 ? 'up ' : 'down '}</span>${fmt1(Math.abs(x.step))}</span>`;
+function levelRow(w, x, flag, scale) {
+  const res = w.kind !== 'water', line = w.kind === 'power' ? RESERVE : LOW, k = (w.kind === 'power' ? 'g.' : 'w.') + w.id;
+  return `<button type="button" class="row two lvl${flag ? ' flag' : ''}" data-k="${esc(k)}"><span class="nm">${esc(w.name.replace(/ Reservoir$/, ''))}<small>${esc([w.serves ? 'serves ' + w.serves : '', dayShort(x.at)].filter(Boolean).join(' · '))}</small></span>` +
+    (res ? `<span class="gbar line" style="--line:${(line / scale * 100).toFixed(1)}%"><i class="lvl" style="width:${clamp(x.v / scale * 100, 0, 100).toFixed(0)}%"></i></span><span class="amt">${x.v.toFixed(w.kind === 'power' ? 1 : 0)}%</span>` : `<span class="amt wide">${esc(fmt1(x.v))} <small>${esc(w.unit)}</small></span>`) + stepMark(x) + '</button>';
+}
+function controlList(K, i) {
+  return `<ol class="ctl">${K.map(k => { const on = inForce(k, i), m = RISK.mat.get(k.material), gone = !on && k.end && (i >= END ? k.end <= TODAY : mi(k.end) < i);
+    return `<li class="${on ? '' : 'later'}"><span class="when">${dayName(k.date)}${on ? '' : gone ? ', lifted ' + dayName(k.end) : i >= END ? ', not yet in force' : ', after ' + monthName(i)}</span><b>${esc(spotName(k.c))}</b>${m ? ` · <button type="button" class="link" data-k="m.${esc(m.id)}">${esc(m.name)}</button>` : ''}` +
+      `<span>${esc(k.what)}</span>${k.src ? `<span class="by">Source: ${srcHTML(k.src)}</span>` : '<span class="by">The file names no source.</span>'}</li>`; }).join('')}</ol>`;
+}
+function watchPane() {
+  const i = S.m, now = isNow(), out = [], scope = watchScope();
+  out.push('<section class="blk"><h3>Disruption watch</h3>' + (now
+    ? '<p class="fine">Everything that is past its line right now, in one list: live events within reach of chip plants, thin power reserves, reservoirs that are low or falling fast and dry spells at plant clusters, the ones with most at stake first; then materials that come from very few countries and are under an export control. Being on the list is a reason to look, not a forecast.</p>' +
+      (WATCH.length ? WATCH.slice(0, 12).map(watchRow).join('') + (WATCH.length > 12 ? `<details class="figs" data-keep="more"><summary>The other ${WATCH.length - 12}, further down the ranking</summary>${WATCH.slice(12).map(watchRow).join('')}</details>` : '')
+        : `<p class="none">${scope || LIVE.some(id => S.on.has(id) && FEED[id].ok) ? `Nothing is past its line right now. Checked: ${esc(list([scope, LIVE.some(id => S.on.has(id) && FEED[id].ok) ? 'the live feeds that answered' : ''].filter(Boolean)))}.` : 'Nothing could be checked just now: no live feed has answered, and there are no standing figures to read. That is not the same as nothing being wrong.'}</p>`) +
+      `<details class="figs" data-keep="lines"><summary>Where the lines are drawn</summary><p class="fine">A live event counts when at least one chip plant is within its reach, by the rule of thumb set out under Live risk. A reservoir counts when it is under ${LOW}% full, or has fallen by more than ${FALL} points in a month. A plant cluster counts when it has had under ${DRY}% of the rain usual for the same ${RAINDAYS} days. A material counts when its three largest producers make more than ${TOP3}% of the world's supply and an export control on it is in force. A power grid counts when under ${RESERVE}% of its capacity is in reserve. A reading more than ${STALE} days old is listed below with its date, but is not put on the watch as if it were today's.</p>` +
+      `<p class="fine">What moves from day to day comes first: events, power, reservoirs and rainfall. They are ranked by how far past its line each one is, times the chip-making capacity at stake. How far past runs from just over the line to as far as it can go: a reservoir at ${LOW / 2}% is halfway between its ${LOW}% line and empty, and an event halfway between the edge of its reach and the nearest plant counts the same. The capacity at stake is the wafers a month at the plants within an event's reach, within 60 km of a reservoir, in a dry cluster, or in the country of a thin grid; a plant that states none counts as ${fmt(MISSING_CAP)}. Materials follow, most concentrated first, because their figures change only once a year. Live events count only while their layer is switched on, and rainfall while the water layer is.</p></details>`
+    : `<p class="fine">The watch is for now only: it reads live events and the newest water, rain and power figures. The globe is showing ${monthName(i)}. The export controls below, and any reservoir readings the file has for that month, follow the month in view.</p><p><button type="button" class="mini" data-act="now" data-k="now">Come back to now</button></p>`) + '</section>');
+
+  const W = [...RISK.water.values()].map(w => { const x = readingOf(w, i); return { w, x, f: lowWater(w, x) }; }), res = W.filter(o => o.w.kind === 'reservoir'), lakes = W.filter(o => o.w.kind !== 'reservoir' && o.x);
+  let water = '<section class="blk"><h3>Water</h3><p class="fine">Chip plants use very large amounts of ultra-pure water, so a low reservoir or a dry spell near a cluster is worth watching.</p>';
+  if (res.length) {
+    const have = res.filter(o => o.x).sort((a, b) => (b.f ? 1 : 0) - (a.f ? 1 : 0) || a.x.v - b.x.v), srcs = [...new Set(res.map(o => srcText(o.w.src)).filter(Boolean))], row = o => levelRow(o.w, o.x, o.f, 100);
+    water += `<h4>Reservoirs${now ? '' : ', ' + monthName(i)}</h4><p class="fine">Percent full on the date under each name, and the change in points on a month earlier where the file has a reading from then. Those under ${LOW}%, or down more than ${FALL} points in a month, come first and are marked; then the lowest. The tick marks ${LOW}%.${srcs.length ? ' ' + esc(list(srcs)) + '.' : ''}</p>` +
+      (have.length ? have.slice(0, 8).map(row).join('') + (have.length > 8 ? `<details class="figs" data-keep="res"><summary>The other ${have.length - 8} reservoirs</summary>${have.slice(8).map(row).join('')}</details>` : '') : `<p class="none">The file has no reservoir reading dated in ${monthName(i)}.</p>`) +
+      (have.length && have.length < res.length ? `<p class="fine">${res.length - have.length} more ${res.length - have.length === 1 ? 'has' : 'have'} no reading dated in ${monthName(i)}.</p>` : '');
+  }
+  if (lakes.length) water += `<h4>Other water levels${now ? '' : ', ' + monthName(i)}</h4><p class="fine">Each in its own unit, with the change on a month earlier.${[...new Set(lakes.map(o => srcText(o.w.src)).filter(Boolean))].map(t => ' ' + esc(t) + '.').join('')}</p>` + lakes.map(o => levelRow(o.w, o.x, false, 100)).join('');
+  if (!RISK.water.size) water += '<p class="fine">Reservoir levels are not loaded yet.</p>';
+  water += '<h4>Rainfall at the main plant clusters</h4>';
+  if (!FABS.length) water += '<p class="fine">The plant list is not loaded, so there are no clusters to read rainfall for.</p>';
+  else if (!now) water += `<p class="fine">Rainfall is compared for now only. The globe is showing ${monthName(i)}.</p>`;
+  else if (!S.on.has('water')) water += '<p class="fine">Rainfall is read from Open-Meteo only while the water layer is on.</p><p><button type="button" class="mini quiet" data-act="layer" data-id="water" data-k="layer.water">Switch the water layer on</button></p>';
+  else if (!RAIN.ok) water += `<p class="none">${RAIN.ok === false && !RAIN.busy ? "Open-Meteo's archive is not reachable just now, so there is no rainfall reading either way." : 'Reading the rainfall record.'}</p>`;
+  else {
+    const R = RAIN.rows, to = R.map(r => r.to).sort().pop();
+    water += `<p class="fine">Rain over the ${RAINDAYS} days to ${dayName(to)}, against the average for the same ${RAINDAYS} days in the ${RAINYEARS} years before. Under ${DRY}% of the usual reads as much drier. Open-Meteo's archive, which is a weather model's reconstruction and not a rain gauge, read by your browser at ${clock(RAIN.at)}.</p>` +
+      '<div class="scroll"><table class="rain"><tr><th>Cluster</th><th class="n">' + RAINDAYS + ' days, mm</th><th class="n">Usual, mm</th><th>Reading</th></tr>' +
+      R.map(r => `<tr><td><button type="button" class="link" data-k="p.${esc(r.spot.key)}">${esc(r.spot.name)}</button></td><td class="n">${fmt(r.mm)}</td><td class="n">${r.usual == null ? '' : fmt(r.usual)}</td><td${r.pct != null && r.pct < DRY ? ' class="hot"' : ''}>${r.pct == null ? (r.usual == null ? 'too few earlier years to compare' : 'too little usually falls to compare') : `${r.pct.toFixed(0)}%, ${rainWord(r.pct)}`}</td></tr>`).join('') + '</table></div>' +
+      `<p class="fine">The ${R.length} largest clusters by wafers a month. Where under ${RAINFLOOR} mm usually falls in those days, no percentage is drawn. Weather data by Open-Meteo.com.</p>`;
+  }
+  out.push(water + '</section>');
+
+  if (RISK.mats.length) {
+    const M = RISK.mats.filter(m => m.top3 != null).sort((a, b) => b.top3 - a.top3), ys = [...new Set(M.map(m => m.y).filter(Boolean))].sort(), shown = matOn(), srcs = [...new Set(M.map(m => srcText(m.src)).filter(Boolean))];
+    out.push(`<section class="blk"><h3>Materials</h3><p class="fine">Chip-making depends on gases, metals and minerals that few countries produce. The bar is the share of world production made by the three largest producers${ys.length ? ' in ' + (ys.length > 1 ? ys[0] + ' to ' + ys[ys.length - 1] : ys[0]) : ''}, most concentrated first; the tick marks ${TOP3}%. Pick one to see who produces it and who imports it, on the globe and here.</p>` +
+      M.map(m => { const K = controlsOn(m.id, i), flag = m.top3 > TOP3 && K.length > 0;
+        return `<button type="button" class="row two mat${flag ? ' flag' : ''}" data-k="m.${esc(m.id)}" aria-pressed="${!!shown && shown.id === m.id}"><span class="nm">${esc(m.name)}<small>${esc([m.top[0] ? `${m.top[0].name} ${share(m.top[0].share)}` : '', K.length ? plural(K.length, 'export control') : ''].filter(Boolean).join(' · '))}</small></span><span class="gbar line" style="--line:${TOP3}%"><i class="lvl" style="width:${clamp(m.top3, 0, 100).toFixed(0)}%"></i></span><span class="amt">${share(m.top3)}</span></button>`; }).join('') +
+      `<p class="fine">Under each name: its largest producer, and the export controls on it in force ${now ? 'today' : 'by ' + monthName(i)}. A name in white is past both lines: over ${TOP3}% from three countries, and under an export control.${srcs.length ? ' ' + esc(list(srcs)) + '.' : ''}</p>` +
+      (shown ? `<p><button type="button" class="mini quiet" data-act="matoff" data-k="matoff">Stop showing ${esc(lowName(shown))} on the globe</button></p>` : '') + '</section>');
+  } else out.push('<section class="blk"><h3>Materials</h3><p class="fine">Material figures are not loaded yet.</p></section>');
+
+  out.push('<section class="blk"><h3>Shipping chokepoints</h3>' + (RISK.chokes.length ? '<p class="fine">Narrow waters that much of the trade in chips, machines and materials has to pass. Each gives its reason and where that comes from.</p>' +
+    RISK.chokes.map(c => `<button type="button" class="row two one" data-k="x.${esc(c.id)}"><span class="nm">${esc(c.name)}<small>${esc(clip(c.why, 110))}</small></span></button>`).join('') : '<p class="fine">Chokepoints are not loaded yet.</p>') + '</section>');
+
+  if (RISK.controls.length) {
+    const K = RISK.controls.slice().reverse(), n = K.filter(k => inForce(k, i)).length;
+    out.push(`<section class="blk"><h3>Export controls</h3><p class="fine">Government limits on exports that bear on chip-making, by the day each took effect, newest first. ${now ? `${n} of the ${K.length} in the file are in force today.` : `${n} of the ${K.length} in the file had taken effect by ${monthName(i)}; the later ones are greyed.`}</p>` +
+      controlList(K.slice(0, 6), i) + (K.length > 6 ? `<details class="figs" data-keep="ctl"><summary>The ${K.length - 6} before ${dayName(K[5].date)}</summary>${controlList(K.slice(6), i)}</details>` : '') + '</section>');
+  } else out.push('<section class="blk"><h3>Export controls</h3><p class="fine">Export controls are not loaded yet.</p></section>');
+
+  if (RISK.power.length) out.push(`<section class="blk"><h3>Power</h3><p class="fine">A chip plant cannot ride out a power cut. Reserve is the spare generating capacity over the day's peak demand, as the grid's operator reports it; the tick marks ${RESERVE}%.${[...new Set(RISK.power.map(g => srcText(g.src)).filter(Boolean))].map(t => ' ' + esc(t) + '.').join('')}</p>` +
+    RISK.power.map(g => { const x = readingOf(g, i); return x ? levelRow(g, x, x.v < RESERVE, 30) : `<p class="none">${esc(g.name)}: no reading dated in ${monthName(i)}.</p>`; }).join('') + '</section>');
+
+  out.push(`<section class="blk"><p class="fine">${RISK.ok ? `Reservoirs, materials, chokepoints, export controls and power come from this site's own data file${RISK.asof ? ', built ' + dayName(RISK.asof) : ''}; each figure carries its own date and source. Rainfall is worked out in your browser from Open-Meteo's archive.${RISK.synthetic ? ' In test mode the figures in the file are made up.' : ''}` : 'The file of standing risks is not loaded yet, so only live events and rainfall can be shown here.'}</p></section>`);
+  return out.join('');
+}
+
+function materialDetail(id) {
+  const m = RISK.mat.get(id); if (!m) return '<h3 class="dt">Material</h3><p class="fine">This material is not in the data file.</p>';
+  const i = S.m, K = RISK.controls.filter(k => k.material === id).reverse(), on = K.filter(k => inForce(k, i)), shown = matOn() === m, P = m.producers;
+  const out = [`<h3 class="dt">${esc(m.name)}</h3><p class="kick">A material chip-making depends on${m.y ? ' · world production in ' + m.y : ''}${m.src ? ' · ' + srcHTML(m.src) : ''}</p>`];
+  if (m.top3 != null) out.push(`<p class="big">${share(m.top3)} <small>from three countries${m.y ? ', ' + m.y : ''}</small></p><p class="line">${m.top.length ? esc(cap1(list(m.top.map(p => `${the(p.name)} (${share(p.share)})`)))) : 'Its three largest producers'} made ${share(m.top3)} of the world's ${esc(lowName(m))}.` +
+    `${m.top3 > TOP3 ? ` That is over the ${TOP3}% line this page draws for a material that comes from very few places.` : ''}${on.length ? ` ${on.length === 1 ? 'An export control on it is' : on.length + ' export controls on it are'} in force${isNow() ? '' : ' by ' + monthName(i)}.` : ''}</p>`);
+  if (m.why) out.push(`<h4>What it is used for</h4><p class="line">${esc(m.why)}</p>`);
+  out.push(`<p>${shown ? '<button type="button" class="mini quiet" data-act="matoff" data-k="matoff">Stop showing it on the globe</button>' : `<button type="button" class="mini quiet" data-act="mat" data-id="${esc(m.id)}" data-k="mat.on">Show it on the globe</button>`}</p>`);
+  out.push(`<h4>Who produces it${m.y ? ', ' + m.y : ''}</h4><p class="fine">Share of world production.</p>` + miniBars(P.map(p => ({ name: p.name, v: p.share, text: share(p.share), k: PLACE[p.c] ? 'c.' + p.c : '' })), P[0].share));
+  if (m.price) out.push(chart({ title: `Price${m.price.unit ? ', ' + m.price.unit : ''}`, labels: m.price.pts.map(p => p[0]), v: m.price.pts.map(p => p[1]), show: v => fmt1(v), mark: m.price.pts.length - 1, step: 'Period', col: 'Price' }));
+  if (m.flows.length) {
+    const by = new Map(); for (const f of m.flows) { if (!by.has(f.d)) by.set(f.d, []); by.get(f.d).push(f); }
+    const B = [...by].map(([d, L]) => ({ d, top: L[0], whole: m.tot.has(d), tot: m.tot.get(d) || L.reduce((t, f) => t + f.v, 0) })).sort((a, b) => b.tot - a.tot).slice(0, 9);
+    out.push(`<h4>Where chip-making countries import it from${m.fy ? ', ' + m.fy : ''}</h4><p class="fine">Imports of customs group ${esc(m.hs || 'not stated')}, the group this material is counted in, as each importing country reported them. A customs group can hold more than the one material.${m.flowSrc ? ' ' + srcHTML(m.flowSrc) + '.' : ''}</p>` +
+      '<div class="scroll"><table class="cos"><tr><th>Importer</th><th class="n">Imports</th><th>Largest source</th></tr>' +
+      B.map(b => `<tr><td>${PLACE[b.d] ? `<button type="button" class="link" data-k="c.${b.d}">${esc(spotName(b.d))}</button>` : esc(spotName(b.d))}</td><td class="n">${usd(b.tot)}</td><td>${esc(spotName(b.top.o))}, ${Math.min(100, b.top.v / b.tot * 100).toFixed(0)}%${b.whole ? '' : '*'}</td></tr>`).join('') + '</table></div>' +
+      (B.some(b => !b.whole) ? '<p class="fine">* of the sources the file lists for that importer, which may not be all of them.</p>' : ''));
+  }
+  out.push('<h4>Export controls on it</h4>' + (K.length ? controlList(K, i) : '<p class="fine">None in the file.</p>'));
+  out.push('<p class="fine">Shares are of world production in the year stated, not of what is traded or of what chip plants buy. A material that comes from few countries is a risk, not a forecast: it shows who could interrupt supply, not that anyone will.</p>');
+  return out.join('');
+}
+function chokeDetail(id) {
+  const c = RISK.choke.get(id); if (!c) return '<h3 class="dt">Chokepoint</h3><p class="fine">This chokepoint is not in the data file.</p>';
+  const near = clustersBy(realYear).map(k => ({ k, km: km(c.lat, c.lon, k.lat, k.lon) })).filter(x => x.km <= 400).sort((a, b) => b.k.sum - a.k.sum).slice(0, 5);
+  return `<h3 class="dt">${esc(c.name)}</h3><p class="kick">Shipping chokepoint</p>` + (c.why ? `<p class="line">${esc(c.why)}</p>` : '') + (c.src ? `<p class="line">Source: ${srcHTML(c.src)}</p>` : '<p class="fine">The file names no source for this.</p>') +
+    liveView({ name: c.name, lat: c.lat, lon: c.lon, R: 100 }) +
+    (near.length ? '<h4>The largest plant clusters within 400 km</h4>' + miniBars(near.map(x => ({ name: `${x.k.name} · ${fmt(x.km)} km`, v: x.k.sum, text: plural(x.k.points.length, 'plant'), k: 'p.' + x.k.key })), near[0].k.sum) : '') +
+    '<p class="fine">The marker is one point on a strait or canal that may be hundreds of kilometres long, so cameras up to 100 km away are counted as near it. It is listed because trade has to pass it, not because anything is wrong there now.</p>';
+}
+function waterDetail(id) {
+  const w = RISK.water.get(id); if (!w) return '<h3 class="dt">Water</h3><p class="fine">This is not in the data file.</p>';
+  const i = S.m, x = readingOf(w, i), res = w.kind === 'reservoir', f = lowWater(w, x), val = v => res ? v.toFixed(1) + '%' : fmt1(v) + ' ' + w.unit;
+  const out = [`<h3 class="dt">${esc(w.name)}</h3><p class="kick">${res ? 'Reservoir' : 'Water level'}${w.serves ? ' · serves ' + esc(w.serves) : ''}${w.src ? ' · ' + srcHTML(w.src) : ''}</p>`];
+  if (!x) out.push(`<p class="fine">The file has no reading dated in ${monthName(i)}. Its newest is ${esc(val(w.v))} on ${dayName(w.at)}.</p>`);
+  else out.push(`<p class="big">${res ? x.v.toFixed(1) + '%' : esc(fmt1(x.v))} <small>${res ? 'full on' : esc(w.unit) + ','} ${dayName(x.at)}</small></p>` +
+    `<p class="line">${x.step == null ? 'The file has no reading from a month earlier to compare with.' : `${esc(cap1(stepWords(x, w.unit)))}: it was ${esc(val(x.was))} on ${dayName(x.wasAt)}.`}${f ? ` ${isNow() && recent(x.at) ? 'On the watch list' : 'Past its line'}: ${[f.low ? `under ${LOW}% full` : '', f.fall ? `down more than ${FALL} points in a month` : ''].filter(Boolean).join(' and ')}.` : ''}</p>`);
+  if (w.hist.length >= 2) { const at = x ? w.hist.findIndex(p => p[0] === x.at) : -1;
+    out.push(chart({ title: (res ? 'Percent full' : cap1(w.unit)) + ', each reading in the file', labels: w.hist.map(p => dayName(p[0])), x: w.hist.map(p => dayMs(p[0])), v: w.hist.map(p => p[1]), zero: res, show: v => res ? v.toFixed(1) + '%' : fmt1(v), mark: at < 0 ? w.hist.length - 1 : at, step: 'Day', col: res ? 'Full' : 'Level', tick: res ? v => v + '%' : null })); }
+  const near = clustersBy(realYear).map(k => ({ k, km: km(w.lat, w.lon, k.lat, k.lon) })).filter(o => o.km <= 60).sort((a, b) => a.km - b.km).slice(0, 5);
+  if (near.length) out.push('<h4>Plant clusters within 60 km</h4>' + miniBars(near.map(o => ({ name: `${o.k.name} · ${fmt(o.km)} km`, v: o.k.sum, text: plural(o.k.points.length, 'plant'), k: 'p.' + o.k.key })), Math.max(...near.map(o => o.k.sum))) + '<p class="fine">Nearness only: which plants a reservoir supplies is for the water authority to say.</p>');
+  out.push(liveView({ name: w.name, lat: w.lat, lon: w.lon, R: 25 }));
+  out.push(`<p class="fine">Chip plants use very large amounts of ultra-pure water. A low ${res ? 'reservoir' : 'level'} is a risk, not a forecast: whether water is rationed depends on rain, other sources and what the water authority decides.</p>`);
+  return out.join('');
+}
+function powerDetail(id) {
+  const g = RISK.power.find(p => p.id === id); if (!g) return '<h3 class="dt">Power</h3><p class="fine">This grid is not in the data file.</p>';
+  const i = S.m, x = readingOf(g, i), n = plantsBy(yearOf(i)).filter(f => f.iso === id).length;
+  const out = [`<h3 class="dt">${esc(g.name)}</h3><p class="kick">Power reserve: spare generating capacity over the day's peak demand${g.src ? ' · ' + srcHTML(g.src) : ''}</p>`];
+  if (!x) out.push(`<p class="fine">The file has no reading dated in ${monthName(i)}. Its newest is ${g.v.toFixed(1)}% on ${dayName(g.at)}.</p>`);
+  else out.push(`<p class="big">${x.v.toFixed(1)}% <small>in reserve on ${dayName(x.at)}</small></p><p class="line">${x.step == null ? 'The file has no reading from a month earlier to compare with.' : `${esc(cap1(stepWords(x, '%')))}: it was ${x.was.toFixed(1)}% on ${dayName(x.wasAt)}.`}${x.v < RESERVE ? (isNow() && recent(x.at) ? ` Under ${RESERVE}%, so it is on the watch list.` : ` That is under the ${RESERVE}% line this page draws.`) : ''}</p>`);
+  if (g.hist.length >= 2) { const at = x ? g.hist.findIndex(p => p[0] === x.at) : -1;
+    out.push(chart({ title: 'Power in reserve, %, each reading in the file', labels: g.hist.map(p => dayName(p[0])), x: g.hist.map(p => dayMs(p[0])), v: g.hist.map(p => p[1]), zero: true, show: v => v.toFixed(1) + '%', mark: at < 0 ? g.hist.length - 1 : at, step: 'Day', col: 'Reserve', tick: v => v + '%' })); }
+  if (n && PLACE[id]) out.push(`<p class="line">${plural(n, 'chip plant')} on the public list ${n === 1 ? 'is' : 'are'} in <button type="button" class="link" data-k="c.${id}">${esc(theName(id))}</button>.</p>`);
+  out.push('<p class="fine">A chip plant cannot ride out a power cut, and a thin reserve leaves less room for a power station failing or a jump in demand. It is a reading for one day and a reason to look, not a forecast of cuts.</p>');
+  return out.join('');
+}
+function controlsDetail(c) {
+  const K = RISK.controls.filter(k => k.c === c).reverse(), i = S.m, n = K.filter(k => inForce(k, i)).length;
+  if (!K.length) return '<h3 class="dt">Export controls</h3><p class="fine">The file lists none for this country.</p>';
+  return `<h3 class="dt">Export controls by ${esc(the(spotName(c)))}</h3><p class="kick">Limits on exports that bear on chip-making, by the day each took effect</p><p class="big">${n} <small>in force ${isNow() ? 'today' : 'by ' + monthName(i)}, of ${K.length} in the file</small></p>` + controlList(K, i) +
+    (PLACE[c] ? `<p class="line"><button type="button" class="link" data-k="c.${c}">${esc(nameOf(c))}: its chip imports and plants</button></p>` : '') +
+    '<p class="fine">A short hand-kept list, each with its source. It records the day a control took effect; a later change shows only where the file gives one.</p>';
+}
+/* What the standing figures say about one country: shown in its detail panel. */
+function countryRisk(c) {
+  const i = S.m, out = [];
+  for (const g of RISK.power) if (g.id === c) { const x = readingOf(g, i); if (x) out.push(`<button type="button" class="link" data-k="g.${c}">${esc(g.name)}</button>: ${x.v.toFixed(1)}% of power in reserve on ${dayName(x.at)}${x.v < RESERVE ? `, under ${RESERVE}%` : ''}.`); }
+  const W = [...RISK.water.values()].filter(w => w.iso === c && w.kind === 'reservoir').map(w => ({ w, x: readingOf(w, i) })).filter(o => o.x).sort((a, b) => a.x.v - b.x.v);
+  if (W.length) out.push(`${plural(W.length, 'reservoir')} in the file. The lowest is <button type="button" class="link" data-k="w.${esc(W[0].w.id)}">${esc(W[0].w.name)}</button>, ${W[0].x.v.toFixed(0)}% full on ${dayName(W[0].x.at)}; ${W.filter(o => lowWater(o.w, o.x)).length} past ${W.filter(o => lowWater(o.w, o.x)).length === 1 ? 'its' : 'their'} line.`);
+  const made = RISK.mats.map(m => ({ m, p: m.producers.find(p => p.c === c) })).filter(o => o.p && o.p.share >= 5).sort((a, b) => b.p.share - a.p.share).slice(0, 6);
+  if (made.length) out.push(`Produces ${list(made.map(o => `${share(o.p.share)} of the world's <button type="button" class="link" data-k="m.${esc(o.m.id)}">${esc(lowName(o.m))}</button>`))}.`);
+  const K = RISK.controls.filter(k => k.c === c), on = K.filter(k => inForce(k, i)).length;
+  if (K.length) out.push(`<button type="button" class="link" data-k="b.${c}">${plural(K.length, 'export control')}</button> in the file, ${on} in force ${isNow() ? 'today' : 'by ' + monthName(i)}.`);
+  return out.length ? `<h4>What could disrupt supply here</h4>${out.map(t => `<p class="line">${t}</p>`).join('')}` : '';
+}
+/* Water near a plant cluster: the reservoirs within 60 km, and its rainfall where that has been read. */
+function clusterWater(c) {
+  const near = [...RISK.water.values()].map(w => ({ w, km: km(c.lat, c.lon, w.lat, w.lon), x: readingOf(w) })).filter(o => o.km <= 60 && o.x).sort((a, b) => a.km - b.km).slice(0, 5), r = rainAt(c.key);
+  if (!near.length && !r) return '';
+  return '<h4>Water nearby</h4>' + (r ? `<p class="line">${esc(rainSays(r))} <small>Open-Meteo archive.</small></p>` : '') +
+    (near.length ? `<p class="fine">Reservoirs and water levels within 60 km, nearest first${isNow() ? '' : ', as read in ' + monthName(S.m)}.</p>` + near.map(o => levelRow(o.w, o.x, lowWater(o.w, o.x), 100)).join('') : '');
 }
 
 /* ---------- detail: what is selected ---------- */
@@ -1370,6 +2191,7 @@ const miniBars = (rowsIn, total) => `<div class="mini-bars">${rowsIn.map(r => `<
 function countryDetail(c) {
   if (!PLACE[c]) return '';
   const i = S.m, d = IMP.ok ? importsAt(c, i) : null, name = nameOf(c), out = [`<h3 class="dt">${esc(name)}</h3>`];
+  const cams = countryCams(c), view = { name, lat: PLACE[c].lat, lon: PLACE[c].lon, list: cams };
   if (d) {
     out.push(`<p class="kick">Chip imports, ${IMP.reported ? "the country's own customs count" : `as counted by the ${IMP.exporters} countries exporting to it`}</p><p class="big">${money(d.sum)} <small>in ${d.basis === 'm' ? 'the ' + periodOf(d) : d.y}${d.est ? ', part estimated' : ''}</small></p>` +
       (d.old ? `<p class="line">This is the latest year ${esc(the(name))} has reported${d.gThen == null ? '' : `: ${upDown(d.gThen)} on ${d.y - 1}`}. It is too long ago to say how demand is moving now, so the country is left out of the rankings.</p>`
@@ -1379,6 +2201,7 @@ function countryDetail(c) {
     if (stop != null) out.push(`<p class="line">Its monthly figures stop at ${monthName(stop)}, more than a year behind, so whole years are compared here.${hk && hk.basis === 'm' && hk.g != null ? ` For something more recent, <button type="button" class="link" data-k="c.HKG">Hong Kong</button> passes most of its chips on to the mainland and has reported to ${monthName(hk.a)}: its imports are ${upDown(hk.g)} on a year earlier over those three months. That is the nearest prompt stand-in for China's demand, not a count of it.` : ''}</p>`);
     if (HUBS[c]) out.push(`<p class="note">${esc(HUBS[c])}</p>`);
     if (TWOBASES[c] && IMP.reported) out.push(`<p class="note">${esc(TWOBASES[c])}</p>`);
+    if (cams.length) out.push(liveView(view));
     const ys = IMP.year.get(c), have = [...ys.keys()].filter(y => y < realYear).sort((a, b) => a - b), yy = [], lastFull = Math.min(realYear - 1, Math.max(have[have.length - 1], yearOf(Math.min(i, END)) - 1));
     for (let y = have[0]; y <= lastFull; y++) yy.push(y);
     const gone = yy.filter(y => !ys.has(y));
@@ -1386,7 +2209,7 @@ function countryDetail(c) {
     if (gone.length) out.push(`<p class="fine">${esc(cap1(list(gone.map(String))))} ${gone.length > 1 ? 'are' : 'is'} not yet reported: a gap, not a zero.</p>`);
     const s = IMP.month.get(c);
     if (s) { const lab = s.v.map((_, k) => monthName(s.i0 + k)); out.push(chart({ title: 'By month, $bn', labels: lab, v: s.v, zero: true, show: money, mark: clamp(i - s.i0, 0, s.v.length - 1), step: 'Month', col: 'Imports' })); }
-  } else out.push(`<p class="fine">${esc(cap1(the(name)))} has not yet reported chip imports${IMP.ok ? ' for this period' : ''}.</p>`);
+  } else { out.push(`<p class="fine">${esc(cap1(the(name)))} has not yet reported chip imports${IMP.ok ? ' for this period' : ''}.</p>`); if (cams.length) out.push(liveView(view)); }
   const y = lastFlowYear('8542', i);
   if (y != null) {
     const from = FLOWS.filter(r => r.g === '8542' && r.y === y && r.d === c && r.o !== c && r.v > 0).sort((a, b) => b.v - a.v).slice(0, 6), sold = flowsOf('8542', y).tot.get(c);
@@ -1398,6 +2221,8 @@ function countryDetail(c) {
     out.push(`<h4>Chip plants</h4><p class="line">${plural(P.length, 'plant')} on the public list by ${yearOf(i)}, ${capText(st, kn, P.length)}.${cl ? ` <button type="button" class="link" data-k="p.${esc(cl.key)}">Go to ${esc(cl.name)}, its largest cluster</button>` : ''}</p>`); }
   const car = carsAt(i, c);
   if (car) out.push(`<h4>New cars</h4><p class="line">${fmt(car.month)} a month, ${upDown(car.g)} on the same three months a year earlier (to ${monthName(car.a)}; ${esc(DEM.cars.find(k => k.c === c).unit)}, not adjusted for the seasons). Cars are a large buyer of chips.</p>`);
+  out.push(countryRisk(c));
+  if (!cams.length && RISK.cams.length) out.push(liveView(view));
   out.push('<p class="fine">Imports stand in for demand. They also count chips that arrive to be built into products and exported again.</p>');
   return out.join('');
 }
@@ -1416,6 +2241,8 @@ const qLabels = () => { const a = []; for (let q = 12; q < NQ; q++) a.push(qName
 function segDetail(id) {
   const s = SEGS.find(x => x.id === id); if (!s) return '';
   const x = segAt(s, S.m), out = [`<h3 class="dt">${esc(s.name)}</h3><p class="kick">${s.list.length} listed companies that mainly sell ${esc(s.sells)}</p>`];
+  const spot = S.area ? placeOfSel() : null;
+  if (spot) out.push(`<p class="line"><b>${esc(spot.name)}</b>: headquarters of ${esc(list(s.list.filter(c => c.hq && c.hq[3] === S.area).map(c => c.name)))}.</p>` + liveView(spot));
   if (!x) return out.join('') + '<p class="fine">No comparison for this month yet: the record for these companies starts later.</p>';
   const q = x.q;
   out.push(`<p class="big">${esc(x.word)} <small>${qName(q)}</small></p><p class="line">Sales are ${delta(x.g)} on a year earlier, ${x.says}${x.was == null ? '' : ` (${pct(x.was)} then)`}. ${x.n} of ${s.list.length} companies compared.</p>`);
@@ -1442,6 +2269,7 @@ function companyDetail(key) {
   if (c.rev[q] == null) return out.join('') + '<p class="fine">No figures for this period.</p>';
   out.push(`<p class="big">${esc(ownMoney(c, q))} <small>sales in ${qName(q)}</small></p><p class="line">${delta(g)} on a year earlier${d == null ? '.' : `. It holds ${d.toFixed(0)} days of stock${d4 == null ? '' : `, ${Math.abs(d - d4) < 3 ? 'about the same as' : Math.abs(d - d4).toFixed(0) + (d > d4 ? ' more than' : ' fewer than')} a year earlier`}.`}</p>`);
   if (c.tw) { const e = early([c], S.m); if (e) out.push(`<p class="line">It reports sales every month: the latest three months, to ${monthName(e.a)}, are ${delta(e.g)} on a year earlier.</p>`); }
+  if (c.hq) out.push(liveView({ name: c.hq[2], lat: c.hq[0], lon: c.hq[1], R: 25 }));
   const gs = c.rev.map((_, k) => own(c, k));
   out.push(chart({ title: 'Sales, % on a year earlier, by quarter', labels: qLabels(), v: gs.slice(12), zero: true, show: pct, mark: q - 12, step: 'Quarter', col: 'Change', tick: v => v + '%' }));
   out.push(`<p class="fine">${c.cur === '$' ? 'From its filings with the US regulator, by calendar quarter.' : 'Monthly sales as reported to the Taiwan exchanges, added up by quarter; stock from its quarterly accounts.'} The marker is its headquarters, not where it sells.</p>`);
@@ -1453,8 +2281,9 @@ function clusterDetail(key) {
   return `<h3 class="dt">${esc(c.name)}${c.country ? ', ' + esc(c.country) : ''}</h3><p class="kick">Chip plants within about 50 km of each other, running by ${yearOf(S.m)}</p>` +
     `<p class="big">${plural(P.length, 'plant')} <small>${capText(c.stated, c.known, P.length)}</small></p>` +
     (c.known < P.length ? `<p class="line">${c.known} of ${P.length} state a capacity. The column's height counts ${fmt(MISSING_CAP)} wafers a month for each that does not.</p>` : '') +
+    liveView({ name: c.name, lat: c.lat, lon: c.lon, R: 25 }) +
     (near.length ? `<h4>Live events within reach</h4>${near.map(eventRow).join('')}` : '') +
-    (w ? `<h4>Weather now</h4><p class="line">${esc(cap1(weatherText(w)))}. Open-Meteo${w.t ? ', ' + clock(w.t) : ''}.</p>` : '') +
+    (w ? `<h4>Weather now</h4><p class="line">${esc(cap1(weatherText(w)))}. Open-Meteo${w.t ? ', ' + clock(w.t) : ''}.</p>` : '') + clusterWater(c) +
     `<h4>The plants</h4><div class="scroll"><table class="cos"><tr><th>Owner and plant</th><th class="n">Wafer</th><th class="n">Wafers a month</th><th class="n">Since</th></tr>` +
     P.map(p => `<tr><td>${esc(p.co || 'Not stated')}<small>${esc([p.name, p.city !== c.name ? p.city : ''].filter(Boolean).join(', '))}</small></td><td class="n">${p.wafer ? p.wafer + ' mm' : ''}</td><td class="n">${p.cap > 0 ? fmt(p.cap) : ''}</td><td class="n">${p.start || ''}</td></tr>`).join('') + '</table></div>' +
     '<p class="fine">From a volunteer-kept public list. It misses some plants, and each is placed at its town, not its exact site.</p>';
@@ -1487,25 +2316,27 @@ function laneDetail(pair) {
 }
 function detailHTML() {
   const s = S.sel; if (!s) return '';
-  const body = s.t === 'c' ? countryDetail(s.id) : s.t === 'r' ? regionDetail(s.id) : s.t === 's' ? segDetail(s.id) : s.t === 'k' ? companyDetail(s.id) : s.t === 'p' ? clusterDetail(s.id) : s.t === 'e' ? eventDetail(s.id) : s.t === 'l' ? laneDetail(s.id) : '';
+  const body = s.t === 'c' ? countryDetail(s.id) : s.t === 'r' ? regionDetail(s.id) : s.t === 's' ? segDetail(s.id) : s.t === 'k' ? companyDetail(s.id) : s.t === 'p' ? clusterDetail(s.id) : s.t === 'e' ? eventDetail(s.id) : s.t === 'l' ? laneDetail(s.id)
+    : s.t === 'm' ? materialDetail(s.id) : s.t === 'x' ? chokeDetail(s.id) : s.t === 'w' ? waterDetail(s.id) : s.t === 'g' ? powerDetail(s.id) : s.t === 'b' ? controlsDetail(s.id) : '';
   return `<div class="dhead"><button type="button" class="mini quiet" data-act="close" data-k="close"><span aria-hidden="true">← </span>Back to the lists</button><span>${isNow() ? 'Now' : esc(monthName(S.m))}</span></div>${body || '<p class="fine">Nothing to show for this.</p>'}`;
 }
 function side() {
   const d = $('detail'), open = !!S.sel;
   document.querySelectorAll('#side [role=tab]').forEach(b => { const on = !open && b.dataset.tab === S.tab; b.setAttribute('aria-selected', on); b.tabIndex = on || open ? 0 : -1; });
-  $('pane-demand').hidden = open || S.tab !== 'demand'; $('pane-risk').hidden = open || S.tab !== 'risk'; d.hidden = !open;
-  $('riskcount').textContent = isNow() && ALERTS.length ? ' ' + ALERTS.length : '';
-  $('tab-risk').classList.toggle('hot', isNow() && ALERTS.length > 0);
+  for (const t of TABS) $('pane-' + t).hidden = open || S.tab !== t;
+  d.hidden = !open;
+  $('watchcount').textContent = isNow() && WATCH.length ? ' ' + WATCH.length : '';
   if (open) {
-    const same = d._for === S.sel.t + S.sel.id, keep = [...d.querySelectorAll('details')].map(x => x.open), top = same ? d.parentNode.scrollTop : 0;
+    const same = d._for === S.sel.t + S.sel.id + S.area, keep = [...d.querySelectorAll('details')].map(x => x.open), top = same ? d.parentNode.scrollTop : 0;
     chartN = 0; CHARTS.clear();
     if (setHTML(d, detailHTML())) { wireCharts(d); d.querySelectorAll('details').forEach((x, k) => { if (same && keep[k]) x.open = true; }); d.parentNode.scrollTop = top; }
-    d._for = S.sel.t + S.sel.id;
+    d._for = S.sel.t + S.sel.id + S.area;
   } else {
     d._for = ''; if (d._html) { d._html = ''; d.innerHTML = ''; }
     const pane = $('pane-' + S.tab), was = new Set([...pane.querySelectorAll('details[open]')].map(x => x.dataset.keep));
-    if (setHTML(pane, S.tab === 'risk' ? riskPane() : demandPane())) pane.querySelectorAll('details').forEach(x => { if (was.has(x.dataset.keep)) x.open = true; });
+    if (setHTML(pane, S.tab === 'risk' ? riskPane() : S.tab === 'watch' ? watchPane() : demandPane())) pane.querySelectorAll('details').forEach(x => { if (was.has(x.dataset.keep)) x.open = true; });
   }
+  camSync();
 }
 
 /* ---------- choosing things ---------- */
@@ -1524,13 +2355,18 @@ function whereIs(sel) {
     case 'k': { const c = MEM.get(id); return c && c.hq ? [c.hq[0], c.hq[1], .9] : null; }
     case 'p': { const c = clusterOf(id); return c ? [c.lat, c.lon, .8] : null; }
     case 'e': { const e = EVENTS.find(x => x.id === id); return e ? [e.lat, e.lon, 1] : null; }
+    case 'm': { const m = RISK.mat.get(id), p = m && m.producers.find(x => spotOf(x.c)), at = p && spotOf(p.c); return at ? [at.lat, at.lon, 2.4] : null; }
+    case 'x': { const c = RISK.choke.get(id); return c ? [c.lat, c.lon, 1.1] : null; }
+    case 'w': { const w = RISK.water.get(id); return w ? [w.lat, w.lon, .5] : null; }
+    case 'g': case 'b': { const at = spotOf(id); return at ? [at.lat, at.lon, 1.3] : null; }
     default: return null;
   }
 }
 function titleOf(sel) {
   const id = sel.id;
   return sel.t === 'c' ? nameOf(id) : sel.t === 'r' ? (REGIONS.find(x => x.id === id) || {}).name : sel.t === 's' ? (SEGS.find(x => x.id === id) || {}).name : sel.t === 'k' ? (MEM.get(id) || {}).name
-    : sel.t === 'p' ? (clusterOf(id) || {}).name : sel.t === 'e' ? 'a live event' : sel.t === 'l' ? id.split('-').map(nameOf).join(' to ') : '';
+    : sel.t === 'p' ? (clusterOf(id) || {}).name : sel.t === 'e' ? 'a live event' : sel.t === 'l' ? id.split('-').map(nameOf).join(' to ')
+    : sel.t === 'm' ? (RISK.mat.get(id) || {}).name : sel.t === 'x' ? (RISK.choke.get(id) || {}).name : sel.t === 'w' ? (RISK.water.get(id) || {}).name : sel.t === 'g' ? (RISK.power.find(g => g.id === id) || {}).name : sel.t === 'b' ? 'export controls by ' + the(spotName(id)) : '';
 }
 /* Select something: open its detail and turn the globe to it. Choosing the open segment again lets go of it. */
 function select(t, id, opt) {
@@ -1541,12 +2377,17 @@ function select(t, id, opt) {
   } else S.area = '';
   if (t === 'k') { const s = SEGS.find(x => x.list.some(c => c.key === id)); if (s) S.seg = s.id; }
   if (t === 'p') { S.on.add('plants'); if (!clustersBy(yearOf(S.m)).some(c => c.key === id)) { stop(); S.m = END; } }
-  if (t === 'l') S.on.add('lanes');
+  if (t === 'l') setLayer('lanes', true);
   if (t === 'e' && !isNow()) { stop(); S.m = END; }
+  if (t === 'm' && RISK.mat.has(id)) { S.mat = id; setLayer('materials', true); }
+  if (t === 'w') setLayer('water', true);
+  if (t === 'x') S.on.add('chokes');
+  if (t === 'g') S.on.add('power');
+  if (t === 'b') S.on.add('controls');
   S.sel = { t, id };
   openSide();
   const at = opt.stay ? null : whereIs(S.sel);
-  if (at) { const high = G ? G.pointOfView().altitude : S.pov.altitude; flyTo(at[0], at[1], at[2] == null ? Math.min(high, 1.6) : t === 'r' || (t === 's' && !S.area) ? at[2] : Math.min(high, at[2])); }
+  if (at) { const high = G ? G.pointOfView().altitude : S.pov.altitude; flyTo(at[0], at[1], at[2] == null ? Math.min(high, 1.6) : t === 'r' || t === 'm' || (t === 's' && !S.area) ? at[2] : Math.min(high, at[2])); }
   say('Showing ' + (titleOf(S.sel) || 'details'));
   render();
 }
@@ -1627,6 +2468,12 @@ function buildIndex() {
   }
   for (const t of towns.values()) add(t.city, `Plant town, ${t.country}, ${plural(t.n, 'plant')}`, 'p.' + t.cl.key, t.country);
   for (const [co, o] of owners) if (o.n >= 2) add(co, `Plant owner, ${plural(o.n, 'plant')}: goes to its largest cluster, ${o.cl.name}`, 'p.' + o.cl.key);
+  for (const m of RISK.mats) add(m.name, 'Material' + (m.top3 != null ? `, ${share(m.top3)} from three countries` : ''), 'm.' + m.id, m.hs + ' material');
+  for (const w of RISK.water.values()) add(w.name, (w.kind === 'reservoir' ? 'Reservoir' : 'Water level') + (w.serves ? ', serves ' + w.serves : ''), 'w.' + w.id, w.serves + ' water');
+  for (const c of RISK.chokes) add(c.name, 'Shipping chokepoint', 'x.' + c.id, 'chokepoint strait canal');
+  for (const g of RISK.power) add(g.name, 'Power reserve', 'g.' + g.id, 'electricity power grid ' + spotName(g.id));
+  for (const c of new Set(RISK.controls.map(k => k.c))) add('Export controls by ' + the(spotName(c)), plural(RISK.controls.filter(k => k.c === c).length, 'control') + ' in the file', 'b.' + c, 'ban licence ' + spotName(c));
+  for (const g of RISK.groups) add(g.name + ' cameras', plural(g.cams.length, 'public camera') + ' near the site', 'v.' + g.id, 'camera webcam live view ' + g.cams.map(c => c.name).join(' '));
 }
 function search(text) {
   const q = text.trim().toLowerCase(), box = $('qlist'), inp = $('q');
@@ -1635,7 +2482,7 @@ function search(text) {
     const score = e => e.label.toLowerCase().startsWith(q) ? 0 : new RegExp('(^|[\\s(-])' + q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(e.find) ? 1 : e.find.includes(q) ? 2 : 9;
     found = INDEX.map(e => [score(e), e]).filter(x => x[0] < 9).sort((a, b) => a[0] - b[0] || a[1].label.length - b[1].label.length).slice(0, 8).map(x => x[1]);
   }
-  box.innerHTML = found.length ? found.map((e, k) => `<li role="option" id="qo${k}" data-go="${k}" aria-selected="false"><b>${esc(e.label)}</b><small>${esc(e.sub)}</small></li>`).join('') : q.length >= 2 ? '<li class="none" role="option" aria-disabled="true">Nothing by that name. Try a country, a company or a plant town.</li>' : '';
+  box.innerHTML = found.length ? found.map((e, k) => `<li role="option" id="qo${k}" data-go="${k}" aria-selected="false"><b>${esc(e.label)}</b><small>${esc(e.sub)}</small></li>`).join('') : q.length >= 2 ? '<li class="none" role="option" aria-disabled="true">Nothing by that name. Try a country, a company, a plant town, a material or a reservoir.</li>' : '';
   box.hidden = !box.innerHTML; inp.setAttribute('aria-expanded', !box.hidden); inp.removeAttribute('aria-activedescendant');
 }
 function searchMove(d) {
@@ -1647,7 +2494,9 @@ function searchMove(d) {
 function searchGo(k) {
   const e = found[k]; if (!e) return;
   $('q').value = ''; search(''); $('q').blur();
-  const j = e.k.indexOf('.'); select(e.k.slice(0, j), e.k.slice(j + 1));
+  const j = e.k.indexOf('.');
+  if (e.k.slice(0, j) === 'v') { const g = RISK.groups.find(x => x.id === e.k.slice(j + 1)); if (g) { flyTo(g.lat, g.lon, .6); openGroup(g); } return; }     // a camera is looked at, not selected
+  select(e.k.slice(0, j), e.k.slice(j + 1));
 }
 
 /* ---------- the view in the address ---------- */
@@ -1655,13 +2504,20 @@ function searchGo(k) {
    m          month in view, YYYY-MM or now    on     layers switched on, or none
    good       280461 | 3818 | 8486 | 8542      seg    a segment id
    sel        what is open: c.<country> r.<region> s.<segment> k.<company> p.<plant cluster> e.<live event> l.<from>-<to>
-   tab        demand | risk */
+              m.<material> x.<chokepoint> w.<reservoir or water level> g.<power grid> b.<country whose export controls>
+   area       with sel=s.<segment>, the headquarters area picked on the globe
+   mat        the material shown while the materials layer is on
+   cam        the camera open in the large viewer
+   tab        demand | watch | risk */
 let hashWait = 0, lastHash = '';
 function hashSoon() { clearTimeout(hashWait); hashWait = setTimeout(writeHash, P.on ? 700 : 250); }
 function writeHash() {
   const p = S.pov, a = ['lat=' + p.lat.toFixed(2), 'lon=' + p.lng.toFixed(2), 'z=' + p.altitude.toFixed(2), 'm=' + (isNow() ? 'now' : im(S.m)), 'on=' + (LAYERS.filter(l => S.on.has(l.id)).map(l => l.id).join(',') || 'none'), 'good=' + S.good];
   if (S.seg) a.push('seg=' + S.seg);
+  if (S.mat && (S.on.has('materials') || S.mat !== firstMat())) a.push('mat=' + encodeURIComponent(S.mat));
   if (S.sel) a.push('sel=' + S.sel.t + '.' + encodeURIComponent(S.sel.id));
+  if (S.area && S.sel && S.sel.t === 's') a.push('area=' + encodeURIComponent(S.area));
+  if (S.cam) a.push('cam=' + encodeURIComponent(S.cam));
   if (S.tab !== 'demand') a.push('tab=' + S.tab);
   const h = '#' + a.join('&');
   if (h === lastHash) return;
@@ -1675,13 +2531,20 @@ function readHash() {
   if (lat != null && lon != null) S.pov = { lat: clamp(lat, -89, 89), lng: ((lon + 540) % 360) - 180, altitude: clamp(z == null ? S.pov.altitude : z, .12, 4.4) };
   const m = h.get('m');
   if (m === 'now') S.m = END; else if (/^\d{4}-\d{2}$/.test(m || '')) S.m = clamp(mi(m), START, END);
-  if (h.has('on')) { const want = h.get('on').split(','); S.on = new Set(LAYERS.map(l => l.id).filter(id => want.includes(id))); }
+  if (h.has('on')) { const want = h.get('on').split(','); S.on = new Set(LAYERS.map(l => l.id).filter(id => want.includes(id))); lensBack = null; }
+  if (S.on.has('materials')) for (const x of ['imports', 'lanes', 'exporters']) S.on.delete(x);       // a material and these use the same spots on the globe
   if (STEPS.some(s => s[0] === h.get('good'))) S.good = h.get('good');
   S.seg = SEGS.some(s => s.id === h.get('seg')) ? h.get('seg') : '';
+  S.mat = RISK.mat.has(h.get('mat')) ? h.get('mat') : firstMat();
   const sel = h.get('sel') || '', j = sel.indexOf('.'), t = sel.slice(0, j), id = sel.slice(j + 1);
-  S.sel = j > 0 && 'crskpel'.includes(t) && id && (t !== 'c' || PLACE[id]) && (t !== 'r' || REGIONS.some(r => r.id === id)) && (t !== 's' || SEGS.some(s => s.id === id)) && (t !== 'k' || MEM.has(id)) ? { t, id } : null;
+  S.sel = j === 1 && 'crskpelmxwgb'.includes(t) && id && (t !== 'c' || PLACE[id]) && (t !== 'r' || REGIONS.some(r => r.id === id)) && (t !== 's' || SEGS.some(s => s.id === id)) && (t !== 'k' || MEM.has(id))
+    && (t !== 'm' || RISK.mat.has(id)) && (t !== 'x' || RISK.choke.has(id)) && (t !== 'w' || RISK.water.has(id)) && (t !== 'g' || RISK.power.some(g => g.id === id)) && (t !== 'b' || RISK.controls.some(k => k.c === id)) ? { t, id } : null;
   if (S.sel && S.sel.t === 's') S.seg = S.sel.id;
-  S.tab = h.get('tab') === 'risk' ? 'risk' : 'demand';
+  if (S.sel && S.sel.t === 'm') S.mat = S.sel.id;
+  const area = h.get('area') || '', seg = S.sel && S.sel.t === 's' ? SEGS.find(s => s.id === S.sel.id) : null;
+  S.area = seg && seg.list.some(c => c.hq && c.hq[3] === area) ? area : '';
+  S.tab = TABS.includes(h.get('tab')) ? h.get('tab') : 'demand';
+  S.cam = RISK.cam.has(h.get('cam')) && S.on.has('cams') && S.m >= END ? h.get('cam') : '';
   return true;
 }
 
@@ -1700,7 +2563,7 @@ function initFlat() {
 function drawFlat() {
   const cv = FLAT.cv, box = $('flat'); if (!cv || !WORLD) return;
   const w = box.clientWidth, h = Math.round(w * 142 / 360), dpr = Math.min(2, window.devicePixelRatio || 1), sel = S.sel ? S.sel.t + '.' + S.sel.id : '';
-  const sig = [w, S.m, [...S.on].join(), sel, isNow() ? EVENTS.length + ':' + ALERTS.length : ''].join('|');
+  const sig = [w, S.m, [...S.on].join(), sel, isNow() ? EVENTS.length + ':' + ALERTS.length + ':' + WATCH.length : '', S.mat].join('|');
   if (!w || sig === FLAT.sig) return;
   FLAT.sig = sig; FLAT.pts = [];
   cv.width = w * dpr; cv.height = h * dpr; cv.style.height = h + 'px';
@@ -1720,6 +2583,17 @@ function drawFlat() {
     c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = rgba(col, .3); c.fill(); c.lineWidth = 'c.' + d.c === sel ? 2.4 : 1.2; c.strokeStyle = 'c.' + d.c === sel ? rgba(GOLD, 1) : rgba(col, .95); c.stroke();
     FLAT.pts.push({ x, y, r, k: 'c.' + d.c, tip: importTip(d) });
   }
+  /* what could disrupt supply: a material's producers in blue; chokepoints as diamonds; reservoirs on the watch list as small squares */
+  const mat = matOn();
+  if (mat) for (const p of mat.producers.slice().reverse()) {
+    const at = spotOf(p.c); if (!at) continue;
+    const x = FX(at.lon) * w, y = FY(at.lat) * h, r = Math.max(2.5, discR(p.share, 100) * k / fine());
+    c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = rgba(LAMP, .3); c.fill(); c.lineWidth = 1.2; c.strokeStyle = rgba(LAMP, .95); c.stroke();
+    FLAT.pts.push({ x, y, r, k: 'm.' + mat.id, tip: `<b>${esc(p.name)}</b>: ${share(p.share)} of the world's ${esc(lowName(mat))} production${mat.y ? ' in ' + mat.y : ''}.` });
+  }
+  const square = (lat, lon, turn, key, tip) => { const x = FX(lon) * w, y = FY(lat) * h; c.save(); c.translate(x, y); c.rotate(turn); c.lineWidth = 1.5; c.strokeStyle = key === sel ? rgba(GOLD, 1) : rgba(ICE, .9); c.strokeRect(-3.5, -3.5, 7, 7); c.restore(); FLAT.pts.push({ x, y, r: 6, k: key, tip }); };
+  if (S.on.has('chokes')) for (const q of RISK.chokes) square(q.lat, q.lon, Math.PI / 4, 'x.' + q.id, `<b>${esc(q.name)}</b>: a shipping chokepoint.<small>${esc(clip(q.why, 180))}</small>`);
+  if (S.on.has('water') && isNow()) for (const q of RISK.water.values()) { const rd = readingOf(q), f = lowWater(q, rd); if (f) square(q.lat, q.lon, 0, 'w.' + q.id, waterTip(q, rd, f)); }
   if (isNow()) for (const e of ALERTS) {
     const x = FX(e.lon) * w, y = FY(e.lat) * h;
     c.beginPath(); c.arc(x, y, 6, 0, 7); c.lineWidth = 1.6; c.strokeStyle = rgba(ICE, .95); c.stroke(); c.beginPath(); c.arc(x, y, 1.8, 0, 7); c.fillStyle = rgba(ICE, 1); c.fill();
@@ -1734,12 +2608,26 @@ function noGlobe(why) {
   if (WORLD) { $('flat').hidden = false; initFlat(); }
 }
 
+/* The note about what this shows lists the sources the data file itself names, so it cannot fall out of step with the file. */
+function aboutSources() {
+  const el = $('aboutrisk'); if (!el) return;
+  const names = new Set(), add = t => { const x = srcText(t); if (x) names.add(x); };
+  for (const m of RISK.mats) { add(m.src); add(m.flowSrc); }
+  for (const w of RISK.water.values()) add(w.src);
+  for (const g of RISK.power) add(g.src);
+  const cams = new Set(RISK.cams.map(c => c.src).filter(Boolean));
+  el.hidden = !RISK.ok;
+  el.innerHTML = RISK.ok ? `As named in the data file${RISK.asof ? ', built ' + dayName(RISK.asof) : ''}. ${names.size ? 'Water, power and materials: ' + esc(list([...names])) + '. ' : ''}${cams.size ? 'Cameras: ' + esc(list([...cams])) + '. ' : ''}Chokepoints and export controls each link to their own source.` : '';
+}
+
 /* ---------- drawing ---------- */
 let ready = false, want = 0;
 function render() { if (ready && !want) want = requestAnimationFrame(paint); }
 function paint() {
   want = 0;
   document.body.classList.toggle('past', !isNow());
+  WATCH = watchList();
+  const cams = S.on.has('cams') && isNow(); if (CAM.was && !cams) { camStopAll(); closeViewer(); } CAM.was = cams;
   syncTime(); strip(); syncLayers(); side();
   if (G) drawGlobe(); else drawFlat();
   hashSoon();
@@ -1755,8 +2643,18 @@ function controls() {
     if (d.act === 'tile') { const f = stripActs[d.k.slice(5)]; if (f) f(); }
     else if (d.act === 'close') { S.sel = null; S.area = ''; render(); }
     else if (d.act === 'now') { stop(); S.m = END; render(); }
+    else if (d.act === 'cam') openViewer(d.id, (d.list || '').split(','));
+    else if (d.act === 'camstep') viewerStep(+d.d || 1);
+    else if (d.act === 'camretry') camRetry(d.id);
+    else if (d.act === 'camgroup' || d.act === 'camplace') {
+      const g = RISK.groups.find(x => x.id === d.id), cl = g && d.act === 'camplace' ? clusterNear(g.lat, g.lon, 25) : null;
+      if (cl) select('p', cl.key); else if (g) { flyTo(g.lat, g.lon, Math.min(G ? G.pointOfView().altitude : 1, .6)); openGroup(g); }
+    }
+    else if (d.act === 'layer') { setLayer(d.id, true); render(); }
+    else if (d.act === 'mat') { if (RISK.mat.has(d.id)) S.mat = d.id; setLayer('materials', true); render(); }
+    else if (d.act === 'matoff') { setLayer('materials', false); render(); }
     else if (d.seg) select('s', d.seg);
-    else if (d.good) { S.good = d.good; if (S.sel && S.sel.t === 'l') S.sel = null; if (!S.on.has('lanes') && !S.on.has('exporters')) S.on.add('lanes'); render(); }
+    else if (d.good) { S.good = d.good; if (S.sel && S.sel.t === 'l') S.sel = null; if (!S.on.has('lanes') && !S.on.has('exporters')) setLayer('lanes', true); render(); }
     else if (d.view) { const v = VIEWS.find(x => x[0] === d.view)[2]; flyTo(v.lat, v.lng, fitAltitude(v.span)); }
     else if (d.tab) { S.sel = null; S.area = ''; setTab(d.tab); render(); }
     else if (d.fold) fold(d.fold, !$(d.fold).classList.contains('folded'));
@@ -1764,9 +2662,13 @@ function controls() {
     else if (d.k) { const j = d.k.indexOf('.'); if (j > 0) select(d.k.slice(0, j), d.k.slice(j + 1)); }
   });
   document.addEventListener('change', e => {
+    if (e.target.id === 'matpick') {       // picking a material shows it; if its detail is open, that follows
+      if (RISK.mat.has(e.target.value)) S.mat = e.target.value;
+      setLayer('materials', true); if (S.sel && S.sel.t === 'm') S.sel = { t: 'm', id: S.mat };
+      say('Showing ' + ((RISK.mat.get(S.mat) || {}).name || 'the material') + ' on the globe'); return render();
+    }
     const id = e.target.dataset && e.target.dataset.layer; if (!id) return;
-    if (e.target.checked) S.on.add(id); else S.on.delete(id);
-    if (LIVE.includes(id)) { combine(); tick(); }
+    setLayer(id, e.target.checked);
     render();
   });
   $('play').onclick = play;
@@ -1781,38 +2683,47 @@ function controls() {
   });
   q.addEventListener('blur', () => setTimeout(() => { $('qlist').hidden = true; q.setAttribute('aria-expanded', 'false'); }, 180));
   $('qlist').addEventListener('pointerdown', e => e.preventDefault());       // keep the box focused while a match is pressed
-  document.querySelector('#side .tabs').addEventListener('keydown', e => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault(); S.sel = null; setTab(S.tab === 'demand' ? 'risk' : 'demand'); paint(); $('tab-' + S.tab).focus(); });
+  document.querySelector('#side .tabs').addEventListener('keydown', e => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault(); S.sel = null; S.area = ''; setTab(TABS[(TABS.indexOf(S.tab) + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length]); paint(); $('tab-' + S.tab).focus(); });
+  /* the large camera viewer: Escape or a press outside closes it, the arrow keys step through the cameras nearby */
+  const viewer = $('viewer');
+  viewer.addEventListener('close', () => { const slot = $('viewslot'); S.cam = ''; VIEWER.list = []; camDrop(slot); slot.removeAttribute('data-cam'); slot.querySelector('.pic').textContent = ''; camSync(); render(); });
+  viewer.addEventListener('click', e => { if (e.target === viewer) viewer.close(); });
+  viewer.addEventListener('keydown', e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); viewerStep(e.key === 'ArrowRight' ? 1 : -1); } });
   const about = $('about');
   $('aboutBtn').onclick = () => { if (about.showModal) about.showModal(); else about.setAttribute('open', ''); };
   about.addEventListener('click', e => { if (e.target === about) about.close(); });       // a press on the backdrop closes it
-  addEventListener('hashchange', () => { if (location.hash === lastHash) return; lastHash = location.hash; if (readHash()) { if (G) G.pointOfView(S.pov, calm ? 0 : 600); combine(); tick(); render(); } });
-  addEventListener('keydown', e => { if (e.key === 'Escape' && S.sel && !about.open && document.activeElement !== q) { S.sel = null; S.area = ''; render(); } });
+  addEventListener('hashchange', () => { if (location.hash === lastHash) return; lastHash = location.hash; if (readHash()) { if (G) G.pointOfView(S.pov, calm ? 0 : 600); combine(); tick(); if (S.cam) openViewer(S.cam); else closeViewer(); render(); } });
+  addEventListener('keydown', e => { if (e.key === 'Escape' && S.sel && !about.open && !viewer.open && document.activeElement !== q) { S.sel = null; S.area = ''; render(); } });
   const narrow = matchMedia('(max-width: 900px)'), fit = () => { document.body.classList.toggle('narrow', narrow.matches); if (!narrow.matches) setSheet(''); requestAnimationFrame(recentre); };
   if (narrow.addEventListener) narrow.addEventListener('change', fit); else narrow.addListener(fit);
   document.body.classList.toggle('narrow', narrow.matches);
   addEventListener('resize', () => requestAnimationFrame(() => { layout(); recentre(); }));
-  document.addEventListener('visibilitychange', () => { pauseGlobe(document.hidden); if (!document.hidden) tick(); });
+  document.addEventListener('visibilitychange', () => { pauseGlobe(document.hidden); if (!document.hidden) tick(); camWake(); });
 }
 
 const gl = webgl2();
 controls();
-Promise.all([...['companies', 'taiwan', 'macro', 'flows', 'fabs', 'imports', 'demand'].map(n => maybe(fileOf(n))), maybe('topojson/world_110m.json'), gl ? loadScript('vendor/globe.gl.min.js') : Promise.resolve(false)]).then(got => {
+Promise.all([...['companies', 'taiwan', 'macro', 'flows', 'fabs', 'imports', 'demand', 'risk'].map(n => maybe(fileOf(n))), maybe('topojson/world_110m.json'), gl ? loadScript('vendor/globe.gl.min.js') : Promise.resolve(false)]).then(got => {
   const lib = got.pop();
   if (!ingest(...got)) { $('strip').innerHTML = '<p class="tile lone">The figures did not load. Reload the page to try again.</p>'; return; }
   S.m = END;
   const placed = readHash() && /(^|[#&])lat=/.test(location.hash);
   buildLayers(); buildTime(); buildIndex();
-  const flags = [SYNTHETIC || IMP.synthetic || DEM.synthetic ? 'Made-up test figures for imports and demand drivers' : '', FIXTURES ? 'Canned live feeds, not the real ones' : ''].filter(Boolean);
+  const made = [SYNTHETIC || IMP.synthetic || DEM.synthetic ? 'imports and demand drivers' : '', RISK.synthetic ? 'standing risks and cameras' : ''].filter(Boolean);
+  const flags = [made.length ? 'Made-up test figures for ' + list(made) : '', FIXTURES ? 'Canned live feeds and test camera pictures, not the real ones' : ''].filter(Boolean);
   if (flags.length) { $('badge').hidden = false; $('badge').textContent = 'Test mode: ' + flags.join('; ') + '.'; }
   if (!(gl && lib && typeof window.Globe === 'function' && initGlobe())) noGlobe(gl ? 'The globe could not start in this browser.' : 'This browser cannot draw the globe, which needs WebGL 2.');
   ready = true;
   combine(); paint(); layout(); recentre();
   if (G && !placed) { const v = VIEWS[0][2]; G.pointOfView({ lat: v.lat, lng: v.lng, altitude: fitAltitude(v.span) }, 0); }
+  if (S.cam) openViewer(S.cam);
+  aboutSources();
   tick(); setInterval(tick, 20e3);
   setInterval(() => { if (isNow() && !document.hidden && EVENTS.length) { $('strip')._html = ''; render(); } }, 60e3);     // keep "3 hours ago" honest
 }).catch(e => { if (window.console) console.error(e); $('strip').innerHTML = '<p class="tile lone">The figures did not load. Reload the page to try again.</p>'; });
 
 /* For tests and debugging only. */
 window.LiveGlobe = { state: S, feeds: FEED, events: () => EVENTS, alerts: () => ALERTS, importsAt, demandAll, segAt, segments: SEGS, regionAt, regions: REGIONS, clustersBy, exposure, end: () => END, globe: () => G, marks: () => shown,
+  risk: RISK, rain: RAIN, cams: CAM, sg: SG, viewer: VIEWER, watch: () => WATCH, readingOf, lowWater, camsNear, countryCams, parseRain, parseSG, weatherSpots,
   stats() { if (!G) return null; let n = 0; const info = G.renderer().info; G.scene().traverse(() => n++); return { objects: n, geometries: info.memory.geometries, textures: info.memory.textures, frame: info.render.frame, calls: info.render.calls, paused, marks: shown.length, pov: G.pointOfView() }; } };
 })();

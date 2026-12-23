@@ -2,8 +2,9 @@
    Colour has four jobs here and no others:
      green to red   demand rising or falling on a year earlier (grey-blue in between)
      gold           chip plants, and whatever is selected
-     blue           trade, and plain data lines
-     white          live events
+     blue           trade, and plain data lines: also who produces a material, and how full a reservoir is
+     white          what could disrupt supply: live events, cameras, chokepoints and the standing risks,
+                    brighter and pulsing where something is past its line
    The globe fills the window; everything else is a panel laid over it. Below 900px the two side panels
    become sheets that slide over the bottom. Without WebGL the page turns into an ordinary scrolling page. */
 .eye{--top:56px;--edge:12px;--lw:296px;--rw:352px;--up:#5fd0b3;--down:#e0575b;--glass:rgba(6,8,18,.86);
@@ -100,6 +101,43 @@
 .mk.pin .halo{opacity:1;left:-13px;top:-13px;width:26px;height:26px;border:2px solid #f1d28c;box-shadow:0 0 14px rgba(241,210,140,.7)}
 .mk.pin .tag b{color:#f1d28c}
 
+/* what could disrupt supply shares the white of live events, and stays quiet until something is past its line */
+/* a chokepoint: a small diamond */
+.mk.x .hit{left:-10px;top:-10px;width:20px;height:20px;border-radius:0}
+.mk.x .hit::after{content:"";position:absolute;left:5.5px;top:5.5px;width:9px;height:9px;transform:rotate(45deg);border:1.5px solid rgba(228,232,255,.85);background:rgba(4,5,11,.6)}
+.mk.x .hit:hover::after,.mk.x.sel .hit::after{border-color:#f1d28c;box-shadow:0 0 0 2px rgba(241,210,140,.4)}
+.mk.x .tag b,.mk.v .tag b,.mk.wb .tag b,.mk.n .tag b{font-weight:500;color:#c9cfee}
+/* a place with public cameras: a small camera */
+.mk.v .hit{left:-9px;top:-8px;width:18px;height:16px;border-radius:3px;display:grid;place-items:center;color:#c9cfee;background:rgba(4,5,11,.72);border:1px solid rgba(228,232,255,.32)}
+.mk.v .hit svg{width:12px;height:12px;display:block}
+.mk.v .hit:hover,.mk.v.sel .hit{color:#f1d28c;border-color:#f1d28c}
+/* a reservoir: a gauge filled to its level; another water level: a drop */
+.mk.wb .hit{left:-5px;top:-8px;width:10px;height:16px;border-radius:2px;background:rgba(4,5,11,.82);border:1.5px solid rgba(228,232,255,.7)}
+.mk.wb .hit::before{content:"";position:absolute;inset:-4px -5px}
+.mk.wb .hit .fill{position:absolute;left:0;right:0;bottom:0;height:var(--f,50%);background:var(--lamp)}
+.mk.wb.lake .hit{left:-10px;top:-10px;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;color:var(--ice);border-width:1px;border-color:rgba(228,232,255,.45)}
+.mk.wb.lake .hit svg{width:12px;height:12px;display:block}
+.mk.wb.near .hit,.mk.n.near .hit,.mk.g.near .hit{border-color:#fff;box-shadow:0 0 12px rgba(228,232,255,.6)}
+.mk.wb.near .tag b,.mk.n.near .tag b{font-weight:700;color:#fff}
+.mk.wb.sel .hit{border-color:#f1d28c;box-shadow:0 0 0 2px rgba(241,210,140,.5)}
+.mk.wb .halo,.mk.n .halo{left:-11px;top:-11px;width:22px;height:22px;border-radius:50%;border:1px solid rgba(228,232,255,.9);opacity:0}
+.mk.wb.near .halo,.mk.n.near .halo{animation:halo 2.6s ease-out infinite}
+/* rainfall at a plant cluster: a hollow dot, because it is a reading and not an event */
+.mk.n .hit{left:-5px;top:-5px;width:10px;height:10px;border:1.5px solid rgba(228,232,255,.9);background:rgba(4,5,11,.7)}
+.mk.n .hit::before{content:"";position:absolute;inset:-5px}
+.mk.n.near .hit{background:rgba(228,232,255,.3)}
+/* who produces a material: a blue disc as wide as the country's share of world production */
+.mk.o .disc{left:calc(var(--r)*-1);top:calc(var(--r)*-1);width:calc(var(--r)*2);height:calc(var(--r)*2);border-radius:50%;background:rgba(125,146,255,.3);border:1.5px solid rgba(125,146,255,.95);box-shadow:inset 0 0 calc(var(--r)*.6) rgba(125,146,255,.35)}
+.mk.o .hit{left:-13px;top:-13px;width:26px;height:26px}
+.mk.o .hit::after{content:"";position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2.5px;border-radius:50%;background:var(--lamp);box-shadow:0 0 0 1.5px #04050b}
+/* export controls and power reserve: a small badge set off from the country's own marker, so the two can both be pressed */
+.mk.b .hit,.mk.g .hit{display:flex;align-items:center;gap:3px;height:18px;padding:0 6px 0 3px;border-radius:9px;white-space:nowrap;color:var(--ice);background:rgba(4,5,11,.82);border:1px solid rgba(228,232,255,.45);font:600 11px/1 var(--body)}
+.mk.b .hit{left:9px;top:-27px}
+.mk.g .hit{left:9px;top:9px}
+.mk.b .hit svg,.mk.g .hit svg{flex:none;width:12px;height:12px}
+.mk.g.near .hit{background:rgba(228,232,255,.2)}
+.mk.b .hit:hover,.mk.g .hit:hover,.mk.b.sel .hit,.mk.g.sel .hit{border-color:#f1d28c}
+
 /* ---------- the read-out strip ---------- */
 #strip{position:absolute;left:var(--edge);right:var(--edge);top:calc(var(--top) + 8px);z-index:6;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line)}
 #strip .tile{display:grid;gap:4px;align-content:start;padding:9px 12px 11px;border:0;border-top:2px solid var(--tone);background:var(--glass);color:var(--ice);text-align:left;font:inherit;cursor:pointer}
@@ -123,10 +161,10 @@
 .fold{padding:6px 8px;border:0;background:none;color:var(--haze);font:500 12px/1 var(--body);cursor:pointer}
 .fold:hover{color:var(--ice)}
 .tabs{display:flex;align-self:stretch;margin-left:-12px}
-.tabs button{padding:0 12px;border:0;border-bottom:2px solid transparent;background:none;color:var(--haze);font:400 11.5px/1 var(--display);letter-spacing:.07em;cursor:pointer}
+.tabs button{padding:0 9px;border:0;border-bottom:2px solid transparent;background:none;color:var(--haze);font:400 11.5px/1 var(--display);letter-spacing:.05em;white-space:nowrap;cursor:pointer}
 .tabs button:hover{color:var(--ice)}
 .tabs button[aria-selected=true]{color:var(--gold);border-bottom-color:var(--gold)}
-#riskcount:not(:empty){display:inline-block;min-width:17px;margin-left:7px;padding:2px 4px 3px;border-radius:9px;background:var(--ice);color:var(--night);font:700 10.5px/1 var(--body);letter-spacing:0;text-align:center;vertical-align:1px}
+#watchcount:not(:empty){display:inline-block;min-width:17px;margin-left:6px;padding:2px 4px 3px;border-radius:9px;background:var(--ice);color:var(--night);font:700 10.5px/1 var(--body);letter-spacing:0;text-align:center;vertical-align:1px}
 
 /* layers */
 .grp{padding:11px 0 11px;border-bottom:1px solid var(--line)}
@@ -168,7 +206,9 @@
 .goods{display:flex;margin:8px 0 2px}
 .goods button{flex:1 1 auto;min-height:30px;padding:0 6px;font-size:12px}
 .goods button:disabled{opacity:.4;cursor:default}
-#layers.past .grp:last-child .sw{opacity:.5}
+#layers.past .grp.now .sw{opacity:.5}
+.pick{margin:3px 0 4px 39px}
+.pick select{width:100%;height:32px;padding:0 8px;font-size:13.5px}
 
 /* readings */
 .blk{padding:13px 0 14px;border-bottom:1px solid var(--line)}
@@ -215,6 +255,73 @@ details.figs summary{color:var(--haze);font-weight:500}
 details.figs summary:hover{color:var(--ice)}
 details.figs .scroll{max-height:230px;overflow:auto;margin-top:6px;scrollbar-width:thin}
 
+/* what could disrupt supply: levels against their line, the materials table, the dated list of controls */
+.rail .row.lvl{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) 40px 46px}
+.rail .row.mat{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 40px}
+.rail .row.one{grid-template-columns:minmax(0,1fr)}
+.row .amt.wide{grid-column:2/4;line-height:1.2}
+.row .amt.wide small{display:block;font-size:11px;font-weight:400;color:var(--haze)}
+.gbar.line::after{content:"";position:absolute;left:var(--line);top:-3px;bottom:-3px;width:1px;background:rgba(228,232,255,.7)}
+.row.flag .nm{font-weight:700;color:#fff}
+.row.flag .nm::before{content:"";display:inline-block;width:6px;height:6px;margin-right:6px;border-radius:50%;background:#fff;box-shadow:0 0 6px rgba(228,232,255,.8);vertical-align:1px}
+.row.mat[aria-pressed=true]{background:rgba(217,178,95,.12);box-shadow:inset 2px 0 0 var(--gold)}
+.dl.step{font-size:12.5px;font-weight:500;color:#b4bbdd}
+.rain td{vertical-align:top;line-height:1.3}
+.ctl{margin:8px 0 0;padding:0;list-style:none;display:grid;gap:10px}
+.ctl li{padding-left:10px;border-left:2px solid rgba(228,232,255,.55);font-size:13px;line-height:1.45;color:#c9cfee}
+.ctl li>span{display:block}
+.ctl .when,.ctl .by{font-size:11.5px;color:var(--haze);font-variant-numeric:tabular-nums}
+.ctl b{font-weight:600;color:var(--ice)}
+.ctl li.later{border-left-color:rgba(150,159,196,.3);opacity:.55}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.chips button{padding:4px 8px;border:1px solid var(--line);background:rgba(10,14,29,.6);color:var(--ice);font:500 12.5px/1.3 var(--body);cursor:pointer}
+.chips button:hover{border-color:var(--line-strong);color:#f1d28c}
+.chips small{margin-left:2px;font-size:11.5px;color:var(--haze)}
+
+/* live view: public cameras near the place */
+.live{margin:14px -4px 8px;padding:10px 10px 11px;border:1px solid var(--line);background:rgba(125,146,255,.05)}
+#detail .live h4{margin:0 0 2px}
+.live .fine:first-of-type{margin-top:2px}
+.cam{display:grid;grid-template-columns:118px minmax(0,1fr);gap:4px 10px;align-items:start;margin:10px 0 0}
+.cam.hero{grid-template-columns:minmax(0,1fr)}
+.shot{position:relative}
+.pic{position:relative;display:grid;place-items:center;aspect-ratio:16/9;overflow:hidden;background:#02030a;border:1px solid var(--line)}
+.pic img{display:block;width:100%;height:100%;object-fit:cover}
+.pic span{padding:4px 6px;font-size:11.5px;line-height:1.3;text-align:center;color:var(--haze)}
+.pic .off{color:var(--ice)}
+.zoom{position:absolute;inset:0;padding:0;border:0;background:none;cursor:zoom-in}
+.zoom span{position:absolute;right:4px;bottom:4px;padding:2px 6px;border:1px solid var(--line);background:rgba(4,5,11,.8);color:var(--ice);font:500 11px/1.4 var(--body);opacity:0}
+.zoom:hover span,.zoom:focus-visible span,.cam.hero .zoom span{opacity:1}
+.cam figcaption{display:grid;gap:1px;font-size:12px;line-height:1.35;color:#b4bbdd}
+.cam figcaption b{font-size:13px;font-weight:600;color:var(--ice)}
+.cam figcaption .by,.stamp{font-size:11.5px;color:var(--haze);font-variant-numeric:tabular-nums}
+.stamp:empty{display:none}
+.cam figcaption a{justify-self:start;font-size:12px}
+.retry{display:none;justify-self:start;font-size:12px}
+.gone .retry{display:inline-block}
+.camgo{margin-top:2px}
+
+/* the large viewer */
+#viewer{width:min(960px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;overflow:auto;border:1px solid var(--line-strong);background:#080b18;color:var(--ice);font-size:13.5px;line-height:1.5}
+#viewer::backdrop{background:rgba(2,3,8,.8)}
+.vhead{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:12px 14px 10px}
+.vhead>div{flex:1 1 auto}
+.vhead form{flex:none}
+.vhead h2{font:400 15px/1.3 var(--display)}
+.vhead p{margin-top:3px;font-size:12.5px;color:var(--haze)}
+#viewslot{margin:0}
+#viewslot .pic{width:100%;max-height:calc(100dvh - 250px);border-width:1px 0}
+#viewslot .pic img{object-fit:contain}
+#viewslot .pic span{font-size:14px}
+#viewslot figcaption{display:flex;gap:12px;align-items:baseline;min-height:26px;padding:7px 14px 0;font-size:12.5px}
+#viewslot .stamp{font-size:12.5px;color:#b4bbdd}
+.vfoot{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:6px 14px 4px}
+.vfoot .mini{min-height:34px}
+#viewcount{min-width:4em;text-align:center;font-size:12.5px;color:var(--haze);font-variant-numeric:tabular-nums}
+#viewcount:empty{display:none}
+#viewlink{margin-left:auto;font-size:13px}
+#viewer>.fine{margin:6px 14px 14px;max-width:none;font-size:12px;line-height:1.45;color:var(--haze)}
+
 /* detail */
 .dhead{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0 -12px;padding:8px 12px;background:rgba(6,8,18,.97);border-bottom:1px solid var(--line);font-size:12px;color:var(--haze)}
 .dhead .mini{min-height:30px}
@@ -223,7 +330,7 @@ details.figs .scroll{max-height:230px;overflow:auto;margin-top:6px;scrollbar-wid
 #detail .big{font:600 23px/1.15 var(--body);color:var(--ice)}
 #detail .big small{margin-left:3px;font:400 12.5px/1.3 var(--body);color:var(--haze)}
 #detail .line{margin:7px 0;font-size:13.5px;line-height:1.5;color:#c9cfee}
-#detail h4{margin:18px 0 4px;font:400 11.5px/1.35 var(--display);letter-spacing:.04em;color:var(--ice)}
+#detail h4,.blk h4{margin:18px 0 4px;font:400 11.5px/1.35 var(--display);letter-spacing:.04em;color:var(--ice)}
 #detail .note{margin:10px 0;font-size:12.5px;color:#c9cfee}
 #detail>.fine:last-child{margin-top:14px}
 .mini-bars{display:grid;gap:5px;margin-top:6px}
@@ -285,7 +392,7 @@ details.figs .scroll{max-height:230px;overflow:auto;margin-top:6px;scrollbar-wid
 #aboutsrc{font-size:13px}
 
 /* ---------- narrow screens: the side panels become sheets over the bottom ---------- */
-@media (max-width:1180px){.eye{--lw:264px;--rw:320px}#strip .tile .a{font-size:12.5px}}
+@media (max-width:1180px){.eye{--lw:264px;--rw:320px}#strip .tile .a{font-size:12.5px}.tabs button{padding:0 7px;font-size:10.5px;letter-spacing:.03em}#watchcount:not(:empty){margin-left:4px}}
 @media (max-width:900px){
   .eye{--top:52px;--edge:0px}
   .eye .top .wrap{gap:8px;padding-inline:10px}
@@ -317,6 +424,10 @@ details.figs .scroll{max-height:230px;overflow:auto;margin-top:6px;scrollbar-wid
   #sheet{position:absolute;left:0;right:0;bottom:0;z-index:8;display:grid;grid-template-columns:1fr 1fr;gap:1px;height:46px;margin:0;overflow:visible;background:var(--line);border-top:1px solid var(--line)}
   #sheet button{border:0;background:#060812;color:var(--haze);font:400 11.5px/1 var(--display);letter-spacing:.07em;cursor:pointer}
   #sheet button[aria-pressed=true]{color:var(--gold);box-shadow:inset 0 2px 0 var(--gold)}
+  .tabs button{padding:0 10px;font-size:11px}
+  #viewer{width:calc(100vw - 8px);max-height:calc(100dvh - 8px)}
+  #viewslot .pic{max-height:calc(100dvh - 300px)}
+  #viewlink{margin-left:0;flex-basis:100%}
 }
 
 /* ---------- without the globe: an ordinary page ---------- */
