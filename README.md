@@ -61,6 +61,7 @@ The SEC asks automated readers to identify themselves, so company filings are fe
 | Who produces helium, gallium, tungsten and other chip materials, and their prices | USGS Mineral Commodity Summaries 2026 data release | Yearly |
 | Imports of those materials' customs groups by chip-making countries | UN Comtrade | Yearly |
 | Shipping chokepoints and export controls | A short register compiled from public record, each row with its source; check the source before relying on a date | As edited |
+| Music | Atlisso, Hold You (Wave Phonk); SAGE x stxrless, Saturn | Licensed to the site owner |
 
 The night-time Earth image is from NASA Earth Observatory. The globe is drawn with globe.gl and the
 charts with Plotly.js (both MIT).

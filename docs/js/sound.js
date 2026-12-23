@@ -10,7 +10,7 @@
 (() => {
   const btn = document.getElementById('soundBtn'), label = document.getElementById('soundLabel');
   if (!btn) return;
-  const PLAYLIST = ['/layoff-index/audio/summit-shexpir-remix.mp3', '/layoff-index/audio/shexpir-id-4.mp3']   /* the same two tracks the Hire/Fire page plays, read from where they already sit on this address */
+  const PLAYLIST = ['audio/hold-you-wave-phonk.mp3', 'audio/saturn.mp3']   /* this site's own two tracks: Atlisso, Hold You (Wave Phonk); SAGE x stxrless, Saturn */
   , KEY = 'ng-sound', LIVE = 'ng-sound-playing', ME = Math.random().toString(36).slice(2), GESTURES = ['pointerup', 'touchend', 'click', 'keydown'];
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   let queue = PLAYLIST.slice(), at = 0, audio = null, ctx = null, analyser = null, bins = null, on = false, level = 0, slow = 0, lastBeat = 0, fade = 0, chose = false;
