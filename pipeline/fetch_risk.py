@@ -112,11 +112,12 @@ CALTRANS_DISTRICTS = (4, 7, 11)   # San Francisco Bay, Los Angeles, San Diego
 OREGON = "Oregon Department of Transportation (TripCheck)"
 AUSTIN = "City of Austin (data.austintexas.gov)"
 HK = "Transport Department, Hong Kong (data.gov.hk)"
+CAM_COUNTRY = {SG: "SGP", TW: "TWN", CALTRANS: "USA", OREGON: "USA", AUSTIN: "USA", HK: "HKG"}
 # Places whose cameras can be watched on the publisher's own page but not read from here: a link and nothing more.
 LINKS = [
-    dict(k="cam", id="pa-canal", name="Panama Canal locks, the canal authority's own cameras", place="Panama Canal", lat=8.9965, lon=-79.5905, kind="page",
+    dict(k="cam", id="pa-canal", name="Panama Canal locks, the canal authority's own cameras", place="Panama Canal", c="PAN", lat=8.9965, lon=-79.5905, kind="page",
          url="https://multimedia.panama-canal.com/", page="https://multimedia.panama-canal.com/", src="Panama Canal Authority"),
-    dict(k="cam", id="az-511", name="Phoenix and Chandler freeways, the state's own camera map", place="Chandler", lat=33.306, lon=-111.841, kind="page",
+    dict(k="cam", id="az-511", name="Phoenix and Chandler freeways, the state's own camera map", place="Chandler", c="USA", lat=33.306, lon=-111.841, kind="page",
          url="https://www.az511.gov/", page="https://www.az511.gov/", src="Arizona Department of Transportation (az511)"),
 ]
 
@@ -170,7 +171,7 @@ def pick(found, spots, check=True, apart=0.7):
     for lat, lon, row in found:
         best = min(((km(lat, lon, s[1], s[2]), i) for i, s in enumerate(spots) if km(lat, lon, s[1], s[2]) <= s[3]), default=None)
         if best:
-            first = dict(k="cam", id=row["id"], name=row["name"], place=spots[best[1]][0], lat=round(lat, 5), lon=round(lon, 5))
+            first = dict(k="cam", id=row["id"], name=row["name"], place=spots[best[1]][0], c=CAM_COUNTRY[row["src"]], lat=round(lat, 5), lon=round(lon, 5))
             by.setdefault(best[1], []).append((best[0], lat, lon, {**first, **row}))
     short = {}
     for i, cams in by.items():   # twice as many as wanted, so that the dead ones can be dropped
@@ -201,7 +202,8 @@ def cams_singapore(spots):
         lat, lon = float(c["location"]["latitude"]), float(c["location"]["longitude"])
         area = min(SG_AREAS, key=lambda a: km(lat, lon, a[1], a[2]))
         name = f"{area[0]} (camera {c['camera_id']})" if km(lat, lon, area[1], area[2]) <= 2.5 else f"Traffic camera {c['camera_id']}"
-        rows.append(dict(k="cam", id=f"sg-{c['camera_id']}", name=name, place="Singapore", lat=round(lat, 5), lon=round(lon, 5), kind="img", url=c["image"], page=SG_PAGE, src=SG, live="sg"))
+        if str(c.get("image", "")).startswith("https://"):
+            rows.append(dict(k="cam", id=f"sg-{c['camera_id']}", name=name, place="Singapore", c="SGP", lat=round(lat, 5), lon=round(lon, 5), kind="img", url=c["image"], page=SG_PAGE, src=SG, live="sg"))
     return rows
 
 
@@ -282,7 +284,7 @@ def cams_oregon(spots):
 def cams_austin(spots):
     found = []
     for c in json.loads(get("https://data.austintexas.gov/resource/b4k4-adkb.json?$limit=5000&camera_status=TURNED_ON")):
-        if not c.get("screenshot_address") or not c.get("location") or c.get("location_type", "ROADWAY") != "ROADWAY":
+        if not str(c.get("screenshot_address", "")).startswith("https://") or not c.get("location") or c.get("location_type", "ROADWAY") != "ROADWAY":
             continue
         lon, lat = c["location"]["coordinates"]
         row = dict(k="cam", id=f"atx-{c['camera_id']}", name=re.sub(r"\s+", " ", c["location_name"]).strip().title(), kind="img", url=c["screenshot_address"],
@@ -328,6 +330,8 @@ def fetch_cams(was, out, again=False):
         except Exception as e:  # noqa: BLE001
             got = [r for r in had.get(src, []) if r.get("kind") != "page"]
             failed.append(f"{src}: {type(e).__name__} {e}" + (f", kept the {len(got)} cameras already held" if got else ""))
+        for r in got:
+            r.setdefault("c", CAM_COUNTRY[src])   # rows kept from a file written before the country was recorded
         rows += got
         by = {}
         for r in got:
@@ -391,8 +395,8 @@ def reservoirs(was):
         if not 0 <= pct <= 100 or not timedelta(days=-1) <= today - at <= timedelta(days=10):
             continue   # a reading that is out of range or days old is no reading
         hist = [p for p in held.get(rid, {}).get("hist", []) if p[0] != at.isoformat()] + [[at.isoformat(), pct]]
-        out.append(dict(k="reservoir", id=rid, name=name, zh=zh, serves=serves, lat=lat, lon=lon, pct=pct, at=at.isoformat(), stored_mcm=round(_num(m.group(1)) / 100, 2),
-                        level_m=_num(m.group(2)), hist=sorted(hist)[-HIST_MOST:]))
+        out.append(dict(k="reservoir", id=rid, name=name, zh=zh, c="TWN", serves=serves, lat=lat, lon=lon, pct=pct, at=at.isoformat(), stored_mcm=round(_num(m.group(1)) / 100, 2),
+                        level_m=_num(m.group(2)), src=SOURCES["reservoir"], page=WRA_TABLE, hist=sorted(hist)[-HIST_MOST:]))
     if len(out) < 6:
         raise ValueError(f"only {len(out)} of {len(RESERVOIRS)} reservoirs were found in the agency's table")
     return out
@@ -404,26 +408,27 @@ TAIPOWER = "https://service.taipower.com.tw/data/opendata/apply/file/{}/001.csv"
 def power(was):
     """Taiwan's operating reserve at each day's peak, as Taipower publishes it: this year's file, the file for earlier years
     and the week it expects next. The reserve is what could still be generated over what was being used. Taipower's server
-    stalls on one request and answers the next, so each file is asked for more than once."""
+    stalls on one request and answers the next, so each file is asked for several times with a short wait."""
     held = {o.get("c"): o for o in was}.get("TWN", {})
     pct = {p[0]: p[1] for p in held.get("hist", [])}
 
     def table(name, tries):
-        for line in csv.reader(io.StringIO(get(TAIPOWER.format(name), tries=tries, timeout=40, mark=False).decode("utf-8-sig"))):
+        for line in csv.reader(io.StringIO(get(TAIPOWER.format(name), tries=tries, timeout=15, mark=False).decode("utf-8-sig"))):
             if len(line) >= 3 and re.fullmatch(r"\d{8}", line[0].strip()):
                 yield f"{line[0][:4]}-{line[0][4:6]}-{line[0][6:8]}", line
 
-    try:
-        pct.update({d: v for d, line in table("d006004", 2) if (v := _num(line[2])) is not None})
-    except Exception as e:  # noqa: BLE001
-        print("power: the file for earlier years could not be read, using what was held:", type(e).__name__, e)
-    now = {d: (_num(line[2]), _num(line[1])) for d, line in table("d006002", 4)}
+    if len(pct) < 400:   # the file for earlier years is needed once: after that its days are already held
+        try:
+            pct.update({d: v for d, line in table("d006004", 3) if (v := _num(line[2])) is not None})
+        except Exception as e:  # noqa: BLE001
+            print("power: the file for earlier years could not be read, using what was held:", type(e).__name__, e)
+    now = {d: (_num(line[2]), _num(line[1])) for d, line in table("d006002", 5)}
     now = {d: v for d, v in now.items() if v[0] is not None}
     if not now:
         raise ValueError("no day in this year's file")
     pct.update({d: v[0] for d, v in now.items()})
     at = max(now)
-    row = dict(k="power", c="TWN", name="Taiwan grid", reserve_pct=now[at][0], at=at, hist=[[d, pct[d]] for d in sorted(pct)][-730:])
+    row = dict(k="power", c="TWN", name="Taiwan grid", reserve_pct=now[at][0], at=at, src=SOURCES["power"], hist=[[d, pct[d]] for d in sorted(pct)][-730:])
     if now[at][1] is not None:
         row["reserve_mw"] = round(now[at][1] * 10)   # the file counts in units of ten megawatts
     try:
@@ -464,16 +469,17 @@ def drought(county):
     return pts
 
 
-# id: (name, what it supplies, latitude, longitude, unit, how to read it, how the history is thinned)
+# id: (name, what it supplies, latitude, longitude, unit, who publishes it, how to read it, how the history is thinned)
+USBR, TWDB, USDM = "US Bureau of Reclamation", "Texas Water Development Board", "US Drought Monitor (National Drought Mitigation Center, USDA and NOAA)"
 WATERS = {
-    "mead": ("Lake Mead", "Arizona, Nevada and California (Colorado River)", 36.016, -114.737, "feet above sea level", lambda: usbr(921), 7),
-    "powell": ("Lake Powell", "The Colorado River above Lake Mead", 36.937, -111.484, "feet above sea level", lambda: usbr(919), 7),
-    "travis": ("Lake Travis", "Austin", 30.392, -97.907, "% of usable storage", lambda: texas("travis"), 7),
-    "drought-maricopa": ("Drought, Maricopa County", "Phoenix and Chandler", 33.35, -112.49, "% of the county in drought", lambda: drought("04013"), 1),
-    "drought-travis": ("Drought, Travis County", "Austin", 30.33, -97.78, "% of the county in drought", lambda: drought("48453"), 1),
-    "drought-washington-or": ("Drought, Washington County", "Hillsboro", 45.56, -123.10, "% of the county in drought", lambda: drought("41067"), 1),
-    "drought-santa-clara": ("Drought, Santa Clara County", "San Jose and Santa Clara", 37.23, -121.70, "% of the county in drought", lambda: drought("06085"), 1),
-    "drought-dallas": ("Drought, Dallas County", "Dallas and Richardson", 32.77, -96.78, "% of the county in drought", lambda: drought("48113"), 1),
+    "mead": ("Lake Mead", "Arizona, Nevada and California (Colorado River)", 36.016, -114.737, "feet above sea level", USBR, lambda: usbr(921), 7),
+    "powell": ("Lake Powell", "The Colorado River above Lake Mead", 36.937, -111.484, "feet above sea level", USBR, lambda: usbr(919), 7),
+    "travis": ("Lake Travis", "Austin", 30.392, -97.907, "% of usable storage", TWDB, lambda: texas("travis"), 7),
+    "drought-maricopa": ("Drought, Maricopa County", "Phoenix and Chandler", 33.35, -112.49, "% of the county in drought", USDM, lambda: drought("04013"), 1),
+    "drought-travis": ("Drought, Travis County", "Austin", 30.33, -97.78, "% of the county in drought", USDM, lambda: drought("48453"), 1),
+    "drought-washington-or": ("Drought, Washington County", "Hillsboro", 45.56, -123.10, "% of the county in drought", USDM, lambda: drought("41067"), 1),
+    "drought-santa-clara": ("Drought, Santa Clara County", "San Jose and Santa Clara", 37.23, -121.70, "% of the county in drought", USDM, lambda: drought("06085"), 1),
+    "drought-dallas": ("Drought, Dallas County", "Dallas and Richardson", 32.77, -96.78, "% of the county in drought", USDM, lambda: drought("48113"), 1),
 }
 # The heights at which the United States declares a shortage on the lower Colorado, which cuts Arizona's share first.
 MARKS = {"mead": [[1075, "shortage, tier 1"], [1050, "tier 2"], [1025, "tier 3"]]}
@@ -489,10 +495,10 @@ def fetch_water(was):
             rows[kind] = was.get(kind, [])
             failed.append(f"{label}: {type(e).__name__} {e}" + (", kept the rows already held" if rows[kind] else ""))
     held = {o["id"]: o for o in was.get("water", [])}
-    for wid, (name, serves, lat, lon, unit, read, step) in WATERS.items():
+    for wid, (name, serves, lat, lon, unit, src, read, step) in WATERS.items():
         try:
             pts = read()
-            row = dict(k="water", id=wid, name=name, serves=serves, lat=lat, lon=lon, value=pts[-1][1], unit=unit, at=pts[-1][0], hist=thin(pts[-1500:], step))
+            row = dict(k="water", id=wid, name=name, c="USA", serves=serves, lat=lat, lon=lon, value=pts[-1][1], unit=unit, at=pts[-1][0], src=src, hist=thin(pts[-1500:], step))
             if wid in MARKS:
                 row["marks"] = MARKS[wid]
             rows["water"].append(row)
@@ -724,9 +730,9 @@ def flows_from(raw, mid, hs, year, codes):
     for d in IMPORTERS:
         got = by.get(d, {})
         total = got.pop("WLD", None) or sum(got.values())
-        if not round(total / 1e9, 4):
+        if not total:
             continue
-        out.append(dict(k="mflow", id=mid, y=year, o="WLD", d=d, v=round(total / 1e9, 4)))
+        out.append(dict(k="mflow", id=mid, y=year, o="WLD", d=d, v=round(total / 1e9, 4)))   # 0.0 for an importer that reported next to nothing: it has still reported
         for o, v in sorted(got.items(), key=lambda x: -x[1])[:SUPPLIERS]:
             if v >= 0.01 * total and round(v / 1e9, 4) > 0:
                 out.append(dict(k="mflow", id=mid, y=year, o=o, d=d, v=round(v / 1e9, 4)))
@@ -851,7 +857,7 @@ CHOKES = [
 METI, MOFCOM, NL = "https://www.meti.go.jp/english/", "https://www.mofcom.gov.cn/", "https://www.government.nl/"
 # Compiled from public record; check the source before relying on a date. date is the day a measure took effect, or the day it was announced where the text says so.
 CONTROLS = [
-    dict(date="2019-07-04", c="JPN", material="hydrogen fluoride, photoresist, fluorinated polyimide", src=METI,
+    dict(date="2019-07-04", end="2023-03-23", c="JPN", material="hydrogen fluoride, photoresist, fluorinated polyimide", src=METI,
          what="Japan's Ministry of Economy, Trade and Industry began to require a licence for each shipment to South Korea of hydrogen fluoride, photoresist and fluorinated polyimide (announced 1 July 2019). The requirement was lifted in March 2023."),
     dict(date="2022-10-07", c="USA", material="chip-making equipment", src="https://www.federalregister.gov/documents/2022/10/13/2022-21658/implementation-of-additional-export-controls-certain-advanced-computing-and-semiconductor",
          what="The US Bureau of Industry and Security restricted the export to China of equipment for making advanced logic and memory chips, of advanced computing chips, and of work by US persons in support of such plants (interim final rule, 87 FR 62186)."),
@@ -885,6 +891,17 @@ def fetch_static():
 
 # ---------------------------------------------------------------- run
 
+SOURCES = {
+    "cam": "Land Transport Authority of Singapore (data.gov.sg); Freeway Bureau, Taiwan; California Department of Transportation; Oregon Department of Transportation (TripCheck); "
+           "City of Austin; Transport Department, Hong Kong",
+    "reservoir": "Water Resources Agency, Taiwan",
+    "water": "US Bureau of Reclamation; Texas Water Development Board; US Drought Monitor",
+    "power": "Taiwan Power Company (Taipower)",
+    "material": "US Geological Survey, Mineral Commodity Summaries",
+    "mflow": "UN Comtrade",
+    "choke": "compiled from public record",
+    "control": "compiled from public record",
+}
 NOTE = (
     "cam rows: public traffic cameras near chip plants, headquarters and gateways. kind img is a still to ask for again every minute or so, mjpeg a moving picture an <img> shows, page a "
     "link and nothing more; live=sg means the picture's address changes, so ask https://api.data.gov.sg/v1/transport/traffic-images for the camera's current one; check=1 means nothing here "
@@ -902,10 +919,10 @@ NOTE = (
     "in top3, c=OTH for the countries the Survey does not name, and price as the Survey prints it, which is often quoted from a trade publication it names; hs is the customs group the "
     "trade rows use and hs_note says where that group is wider than the material; flows names the material whose trade rows also stand for this one. mflow rows: imports of that customs "
     "group in year y by Taiwan, South Korea, Japan, China, the United States, Singapore, Malaysia, Germany, the Netherlands, Ireland and Israel, $bn, as the importer reports them to UN "
-    "Comtrade: o=WLD is the total from all origins, then up to eight of its largest suppliers; an importer missing from a year had not reported it when the file was made; places gives a "
-    "name and a point for each country code. "
+    "Comtrade: o=WLD is the total from all origins (0 is under $50,000), then up to eight of its largest suppliers; an importer missing from a year had not reported it when the file was "
+    "made; places gives a name and a point for each country code. "
     "choke and control rows: compiled from public record; check the source before relying on a date. src is the issuing body's own notice where its address is known and otherwise the "
-    "body's home page.")
+    "body's home page; end, where present, is the day a control was lifted. c on a row is the country it is in, or the country that issued it.")
 
 
 ORDER = ["cam", "reservoir", "water", "power", "material", "mflow", "choke", "control"]
@@ -916,12 +933,12 @@ def save(path, rows, failed, asked):
     body = [o for k in ORDER for o in rows.get(k, [])]
     if not body:
         return
-    used = {o.get("c") for o in rows.get("control", [])} | {o["o"] for o in rows.get("mflow", [])} | {o["d"] for o in rows.get("mflow", [])}
+    used = {o.get("c") for o in body} | {o["o"] for o in rows.get("mflow", [])} | {o["d"] for o in rows.get("mflow", [])}   # every country code a row carries
     used = (used | {p["c"] for o in rows.get("material", []) for p in o.get("producers", [])}) - {"WLD", "OTH", "", None}
     places = {c: dict(name=WHERE[c][0], lat=WHERE[c][1], lon=WHERE[c][2]) for c in sorted(used) if c in WHERE}
     if used - set(WHERE):
         print("risk: no point for", " ".join(sorted(used - set(WHERE))))
-    fetch.write(path, [dict(k="info", asof=TODAY, failed=failed, unit_mflow="$bn a year", places=places, asked=asked, note=NOTE)] + body)
+    fetch.write(path, [dict(k="info", asof=TODAY, failed=failed, sources=SOURCES, unit_mflow="$bn a year", places=places, asked=asked, note=NOTE)] + body)
 
 
 def main():
