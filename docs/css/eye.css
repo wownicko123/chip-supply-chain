@@ -396,6 +396,7 @@ details.figs .scroll{max-height:230px;overflow:auto;margin-top:6px;scrollbar-wid
 @media (max-width:900px){
   .eye{--top:52px;--edge:0px}
   .eye .top .wrap{gap:8px;padding-inline:10px}
+  .eye .coffee{margin-left:0;width:34px;height:34px}
   .eye .home b{display:none}
   .eye .home{padding-right:8px}
   .eye h1.brand{font-size:11.5px;gap:8px;letter-spacing:.03em}
@@ -453,3 +454,5 @@ body.nogl .fold,body.nogl #sheet{display:none}
   body.nogl #strip .tile{flex:none}
   body.nogl #noglobe{margin-inline:10px}
 }
+/* On a phone the top bar has no room for the tip link beside the search box; the main page keeps it. */
+@media (max-width:480px){.eye .coffee{display:none}}

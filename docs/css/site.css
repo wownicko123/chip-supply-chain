@@ -41,6 +41,10 @@ nav a:hover{color:var(--ice)}
 .sound[aria-pressed=true] .sound-bars i:nth-child(2){animation-delay:-.35s}
 .sound[aria-pressed=true] .sound-bars i:nth-child(3){animation-delay:-.6s}
 .sound[aria-pressed=true] .sound-bars i:nth-child(4){animation-delay:-.15s}
+.coffee{display:inline-flex;align-items:center;justify-content:center;flex:none;width:36px;height:36px;margin-left:-6px;background:rgba(10,14,29,.6);color:var(--gold);border:1px solid rgba(217,178,95,.5);border-radius:2px;transition:color .2s,background .2s,border-color .2s}
+.coffee:hover{color:var(--night);background:var(--gold);border-color:var(--gold)}
+.coffee svg{flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.coffee span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 @keyframes bars{0%,100%{transform:scaleY(.3)}50%{transform:scaleY(1)}}
 .head{padding-block:56px 30px;display:grid;gap:18px}
 .head h1{font-size:clamp(28px,4.6vw,52px);line-height:1.1}
@@ -119,8 +123,9 @@ footer{border-top:1px solid var(--line);margin-top:64px;padding-block:24px;font-
   html{scroll-padding-top:70px}
 }
 .key i{display:inline-block;width:11px;height:11px;margin:0 6px 0 14px;vertical-align:-1px}
-nav{gap:13px}nav a{font-size:14px}.top .wrap{gap:14px}.home{padding-right:12px}
-@media (max-width:1100px){.home b{display:none}.home{padding-right:10px}nav{gap:10px}.brand{letter-spacing:.02em}}
+nav{gap:10px}nav a{font-size:14px}.top .wrap{gap:14px}.home{padding-right:12px}
+@media (max-width:1100px){.home b{display:none}.home{padding-right:10px}.brand{letter-spacing:.02em}body:not(.eye) .sound-label{display:none}body:not(.eye) .sound{padding:0 10px}}
+@media (max-width:860px){.top .wrap{gap:10px}nav{gap:8px}.coffee{margin-left:-2px}}
 .sub{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
 .msg{border-left:2px solid var(--lamp);background:rgba(125,146,255,.07);padding:10px 14px;color:var(--ice)!important;font-size:15px!important;max-width:none!important}
 .msg::before{content:"Key message";display:block;font:600 11px/1.6 var(--body);letter-spacing:.08em;text-transform:uppercase;color:var(--lamp)}
