@@ -1,5 +1,7 @@
 # Chip supply chain
 
+[![Buy me a coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/nickgardnei)
+
 A page that follows the semiconductor supply chain through time, built only from public data:
 https://wownicko123.github.io/chip-supply-chain/
 
