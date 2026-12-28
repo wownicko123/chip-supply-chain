@@ -1,5 +1,5 @@
 [
-{"k":"info","asof":"2026-12-22","placed":445,"not_placed":16,"note":"node is the smallest feature size listed, in nanometres; cap is wafers a month; wafer is the size in millimetres"},
+{"k":"info","asof":"2026-12-28","placed":445,"not_placed":16,"note":"node is the smallest feature size listed, in nanometres; cap is wafers a month; wafer is the size in millimetres"},
 {"k":"fab","co":"Teledyne Technologies","name":"Teledyne Micralyne","iso":"CAN","country":"Canada","city":"Edmonton","lat":53.55,"lon":-113.469,"start":1982,"wafer":null,"node":null,"cap":null,"makes":"Foundry, MEMS"},
 {"k":"fab","co":"Teledyne Technologies","name":"Teledyne DALSA","iso":"CAN","country":"Canada","city":"Québec","lat":46.812,"lon":-71.215,"start":2002,"wafer":200,"node":null,"cap":null,"makes":"Foundry, MEMS, CCD"},
 {"k":"fab","co":"STMicroelectronics","name":"","iso":"FRA","country":"France","city":"Crolles","lat":45.277,"lon":5.878,"start":2003,"wafer":300,"node":28.0,"cap":null,"makes":"Foundry, SiGe BiCMOS, FD-SOI"},
